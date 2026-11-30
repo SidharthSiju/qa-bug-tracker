@@ -11,12 +11,34 @@
         <div>
             <h2 class="mb-0">Change Requests</h2>
             <p class="text-muted mb-0">Track CR delivery through QA</p>
+            <p class="small text-muted mb-0" th:if="${jiraEnabled}"
+               th:with="lastSync=${@jiraSyncService.lastRun()}">
+                <th:block th:if="${lastSync != null}">
+                    <i class="bi bi-arrow-repeat"></i>
+                    Last JIRA sync
+                    <span th:text="${#temporals.format(lastSync.startedAt, 'dd MMM yyyy HH:mm')}"></span>
+                    (<span th:text="${lastSync.scheduled} ? 'automatic' : ${lastSync.triggeredBy}"></span>):
+                    <span th:if="${lastSync.outcome == 'RUNNING'}">running…</span>
+                    <span th:unless="${lastSync.outcome == 'RUNNING'}" th:text="${lastSync.summary()}"
+                          th:classappend="${lastSync.outcome != 'SUCCESS'} ? 'text-danger'"></span>
+                </th:block>
+            </p>
         </div>
         <div class="d-flex gap-2" th:if="${canEditChangeRequests}">
             <a class="btn btn-outline-primary" th:if="${jiraEnabled}" th:href="@{/change-requests/jira-import}"
                title="Search JIRA and import change requests">
                 <i class="bi bi-cloud-download me-1"></i>Import from JIRA
             </a>
+            <form th:if="${jiraEnabled and @jiraSyncService.available}" th:action="@{/change-requests/jira-sync}"
+                  method="post" class="d-inline"
+                  th:data-confirm="${@jiraSyncService.importEnabled}
+                      ? 'Refresh every open change request from JIRA and import the open JIRA stories that do not have a change request yet?'
+                      : 'Refresh every change request that is not completed or cancelled from JIRA?'">
+                <button class="btn btn-outline-primary" type="submit"
+                        title="Refresh open change requests from JIRA and import new open JIRA stories">
+                    <i class="bi bi-arrow-repeat me-1"></i>Sync from JIRA
+                </button>
+            </form>
             <div class="btn-group">
                 <a class="btn btn-outline-secondary" th:href="@{/change-requests/upload}">
                     <i class="bi bi-upload me-1"></i>Bulk Import
@@ -92,7 +114,7 @@
                     <th data-sort="sprintName">Sprint</th>
                     <th data-sort="storyNumber">Story Number</th>
                     <th data-sort="saLead.username">SA Lead</th>
-                    <th data-sort="qaLead.username">QA Lead</th>
+                    <th data-sort="qaLead.username">QA</th>
                     <th data-sort="developmentOwner.username">Dev Owner</th>
                     <th data-sort="status">Status</th>
                     <th data-sort="plannedEndDate">Planned End</th>

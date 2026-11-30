@@ -15,21 +15,21 @@ public interface TestCaseRepository extends JpaRepository<TestCase, Long>, JpaSp
 
     List<TestCase> findByCycleIdOrderByIdAsc(Long cycleId);
 
-    long countByCycleIdAndStatusIn(Long cycleId, List<com.duc.crqa.common.enums.TestCaseStatus> statuses);
+    long countByCycleIdAndPortalStatusIn(Long cycleId, List<com.duc.crqa.common.enums.TestCaseStatus> statuses);
 
     long countByCrId(Long crId);
 
     long countByTestCaseNumberStartingWith(String prefix);
 
-    @Query("select t.status, count(t) from TestCase t where t.cr.id = :crId group by t.status")
+    @Query("select t.portalStatus, count(t) from TestCase t where t.cr.id = :crId group by t.portalStatus")
     List<Object[]> countGroupByStatusForCr(@Param("crId") Long crId);
 
-    @Query("select t.cr.id, t.status, count(t) from TestCase t group by t.cr.id, t.status")
+    @Query("select t.cr.id, t.portalStatus, count(t) from TestCase t group by t.cr.id, t.portalStatus")
     List<Object[]> countGroupByCrAndStatus();
 
-    @Query("select t.executedBy, t.status, count(t) from TestCase t "
+    @Query("select t.executedBy, t.portalStatus, count(t) from TestCase t "
             + "where t.executedBy is not null and t.executedAt >= :from and t.executedAt <= :to "
-            + "group by t.executedBy, t.status")
+            + "group by t.executedBy, t.portalStatus")
     List<Object[]> countByExecutorAndStatusBetween(@Param("from") LocalDateTime from,
                                                    @Param("to") LocalDateTime to);
 

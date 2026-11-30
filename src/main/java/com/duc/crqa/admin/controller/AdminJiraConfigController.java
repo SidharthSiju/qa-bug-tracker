@@ -33,12 +33,18 @@ public class AdminJiraConfigController {
         model.addAttribute("configured", jiraConfigService.isConfigured());
         model.addAttribute("maxResultsLimit", JiraConfigService.MAX_RESULTS_LIMIT);
         model.addAttribute("timeoutLimit", JiraConfigService.MAX_TIMEOUT_SECONDS);
+        model.addAttribute("syncCron", jiraConfigService.defaults().getSyncCron());
+        model.addAttribute("syncClosedStatuses", jiraConfigService.defaults().getSyncClosedStatuses());
+        model.addAttribute("syncImportMaxResults", jiraConfigService.syncImportMaxResults());
         return "admin/jira-config";
     }
 
     @PostMapping
     public String save(@RequestParam(defaultValue = "false") boolean enabled,
                        @RequestParam(defaultValue = "false") boolean clientSide,
+                       @RequestParam(defaultValue = "false") boolean autoSyncEnabled,
+                       @RequestParam(defaultValue = "false") boolean syncImportEnabled,
+                       @RequestParam(required = false) String syncImportJql,
                        @RequestParam(required = false) String baseUrl,
                        @RequestParam(required = false) String email,
                        @RequestParam(required = false) String apiToken,
@@ -49,7 +55,7 @@ public class AdminJiraConfigController {
                        @RequestParam(required = false) String fieldList,
                        @RequestParam(required = false) String statusList,
                        RedirectAttributes redirectAttributes) {
-        jiraConfigService.update(enabled, clientSide, baseUrl, email, apiToken, caCertificate, maxResults,
+        jiraConfigService.update(enabled, clientSide, autoSyncEnabled, syncImportEnabled, syncImportJql, baseUrl, email, apiToken, caCertificate, maxResults,
                 timeoutSeconds, jql, fieldList, statusList);
         redirectAttributes.addFlashAttribute("success", "JIRA configuration saved");
         return "redirect:/admin/jira-config";

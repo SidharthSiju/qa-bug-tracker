@@ -278,7 +278,7 @@ public class DevDataInitializer implements CommandLineRunner {
         testCase.setExpectedResult("Expected behaviour for " + title);
         testCase.setActualResult(status == TestCaseStatus.PASS || status == TestCaseStatus.FAIL
                 ? "Observed behaviour for " + title : null);
-        testCase.setStatus(status);
+        testCase.setPortalStatus(status);
         testCase.setExecutedBy(executedBy == null ? null : executedBy.getId());
         testCase.setExecutedAt(executedBy == null ? null : LocalDateTime.now().minusDays(1));
         return testCaseRepository.save(testCase);

@@ -39,6 +39,64 @@
                     </div>
                     <div class="col-12">
                         <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="true" id="autoSyncEnabled"
+                                   name="autoSyncEnabled" th:checked="${config.autoSyncEnabled}">
+                            <label class="form-check-label" for="autoSyncEnabled">Sync open change requests automatically</label>
+                            <div class="form-text">
+                                On the schedule <code th:text="${syncCron}">0 0 */2 * * *</code>
+                                (<code>app.jira.sync-cron</code>, read at start-up) every change request that is not
+                                <strong>Completed</strong> or <strong>Cancelled</strong> and has a story number is
+                                refreshed from its JIRA issue: name, story number, description and the DAC/HLD dates,
+                                plus owners and planned start while still empty. Status, priority, environment and
+                                project are never changed. A change request whose issue reaches
+                                <code th:text="${syncClosedStatuses}">Done</code> is flagged <em>Closed in JIRA</em>
+                                and its QA Lead and SA Lead are told once. Leads are only notified when something
+                                actually changed. <strong>Sync from JIRA</strong> on the Change Requests list and
+                                <strong>Refresh from JIRA</strong> on a change request run the same sync on demand.
+                            </div>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" value="true" id="syncImportEnabled"
+                                       name="syncImportEnabled" th:checked="${config.syncImportEnabled}">
+                                <label class="form-check-label" for="syncImportEnabled">
+                                    Also import open JIRA stories that have no change request yet
+                                </label>
+                                <div class="form-text">
+                                    The sync (automatic and <strong>Sync from JIRA</strong>) searches the JQL below and
+                                    imports every story whose key is not on a change request yet — in any status, so a
+                                    story whose change request is already completed is never imported again. It is
+                                    imported exactly like <strong>Import from JIRA</strong> (default project,
+                                    environment SIT, default test cycle and test case). The automatic sync creates them
+                                    as the ADMIN who last saved this screen.
+                                </div>
+                            </div>
+                            <label class="form-label mt-2" for="syncImportJql">Open stories JQL</label>
+                            <textarea class="form-control mono" id="syncImportJql" name="syncImportJql" rows="2"
+                                      th:text="${config.syncImportJql}"></textarea>
+                            <div class="form-text">
+                                <code>{{statuses}}</code> is replaced with the status options below, quoted
+                                (e.g. <code>"INITIATION","DAC Build","UAT"</code>). Up to
+                                <code th:text="${syncImportMaxResults}">500</code> stories are looked at per run
+                                (<code>app.jira.sync-import-max-results</code>). Clearing the field restores the
+                                default.
+                            </div>
+                            <div class="alert alert-warning mt-2 mb-0" th:if="${config.clientSide}">
+                                <i class="bi bi-exclamation-triangle me-1"></i>The sync is run by this server, so it
+                                does not work while <em>Connect to JIRA from the user's browser</em> is ticked.
+                            </div>
+                            <div class="form-text" th:with="lastSync=${@jiraSyncService.lastRun()}">
+                                <th:block th:if="${lastSync != null}">
+                                    Last run:
+                                    <span th:text="${#temporals.format(lastSync.startedAt, 'dd MMM yyyy HH:mm')}"></span>
+                                    (<span th:text="${lastSync.scheduled} ? 'automatic' : ${lastSync.triggeredBy}"></span>,
+                                    <span th:text="${lastSync.outcome}"></span>) —
+                                    <span th:text="${lastSync.summary()}"></span>
+                                </th:block>
+                                <th:block th:if="${lastSync == null}">No sync has run yet.</th:block>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
                             <input class="form-check-input" type="checkbox" value="true" id="clientSide"
                                    name="clientSide" th:checked="${config.clientSide}">
                             <label class="form-check-label" for="clientSide">Connect to JIRA from the user's browser</label>

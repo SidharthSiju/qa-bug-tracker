@@ -36,6 +36,12 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.multipart.MultipartFile;
+import com.duc.crqa.cr.entity.CrTestbook;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import java.nio.charset.StandardCharsets;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,11 +62,16 @@ public class CrController {
 
     private static final String CR_EDIT = "hasAnyRole('ADMIN','CR_MANAGER','SA_LEAD','QA_LEAD')";
     private static final String TC_REVIEW = "hasAnyRole('ADMIN','QA_LEAD','SA_LEAD')";
+    /**
+     * Send / confirm / reject are decided per change request by TestCaseReviewService (the CR's QA sends, its QA Lead
+     * confirms or rejects), so the endpoint itself only needs a signed-in user.
+     */
+    private static final String TC_REVIEW_ASSIGNED = "isAuthenticated()";
 
     private static final Set<String> ACTIVITY_SORTABLE = Set.of("performedAt", "activityType", "description");
     private static final Set<String> CYCLE_SORTABLE = Set.of("cycleNumber", "name", "status", "startDate", "endDate");
     private static final Set<String> CASE_SORTABLE = Set.of("testCaseNumber", "title", "cycle.cycleNumber",
-            "status", "executedBy");
+            "portalStatus", "executedBy");
     private static final Set<String> BUG_SORTABLE = Set.of("bugNumber", "title", "severity", "priority", "status",
             "sprint", "defectCategory", "testPhaseFound", "assignedTo.username");
 
@@ -244,6 +255,10 @@ public class CrController {
         model.addAttribute("canSendReview", testCaseReviewService.canSend(cr));
         model.addAttribute("canConfirmReview", testCaseReviewService.canConfirm(cr));
         model.addAttribute("canReopenReview", testCaseReviewService.canReopen(cr));
+        model.addAttribute("isCrQaLead", testCaseReviewService.isAssignedQaLead(cr));
+        model.addAttribute("currentTestbook", testCaseReviewService.currentTestbook(cr.getId()));
+        model.addAttribute("testbookAccept", TestCaseReviewService.TESTBOOK_ACCEPT);
+        model.addAttribute("rejectionMessageMax", TestCaseReviewService.REJECTION_MESSAGE_MAX);
 
         return "cr/detail";
     }
@@ -317,20 +332,51 @@ public class CrController {
     }
 
     @PostMapping("/{id}/test-case-review/send")
-    @PreAuthorize(TC_REVIEW)
+    @PreAuthorize(TC_REVIEW_ASSIGNED)
     public String sendTestCaseReview(@PathVariable Long id,
                                      @RequestParam TestCaseReviewStage reviewGroup,
+                                     @RequestParam(value = "testbook", required = false) MultipartFile testbook,
+                                     @RequestParam(defaultValue = "false") boolean attachCurrentTestbook,
                                      RedirectAttributes redirectAttributes) {
-        testCaseReviewService.send(id, reviewGroup);
-        redirectAttributes.addFlashAttribute("success", "Test case review sent to " + reviewGroup.label());
+        boolean withFile = testbook != null && !testbook.isEmpty();
+        var current = withFile || !attachCurrentTestbook ? null : testCaseReviewService.currentTestbook(id);
+        testCaseReviewService.send(id, reviewGroup, testbook, attachCurrentTestbook);
+        String detail = withFile ? " with new testbook " + testbook.getOriginalFilename()
+                : current != null ? " with testbook " + current.fileName() : "";
+        redirectAttributes.addFlashAttribute("success", "Test case review sent to " + reviewGroup.label() + detail);
         return "redirect:/change-requests/" + id + "?tab=cases";
     }
 
+    /** Downloads a testbook stored with a test case review. */
+    @GetMapping("/{id}/testbooks/{testbookId}")
+    public ResponseEntity<byte[]> downloadTestbook(@PathVariable Long id, @PathVariable Long testbookId) {
+        CrTestbook testbook = testCaseReviewService.testbook(id, testbookId);
+        String contentType = testbook.getContentType() == null
+                ? MediaType.APPLICATION_OCTET_STREAM_VALUE : testbook.getContentType();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(contentType))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(testbook.getFileName(), StandardCharsets.UTF_8).build().toString())
+                .body(testbook.getContent());
+    }
+
     @PostMapping("/{id}/test-case-review/confirm")
-    @PreAuthorize(TC_REVIEW)
+    @PreAuthorize(TC_REVIEW_ASSIGNED)
     public String confirmTestCaseReview(@PathVariable Long id, RedirectAttributes redirectAttributes) {
         testCaseReviewService.confirm(id);
-        redirectAttributes.addFlashAttribute("success", "Test case review confirmed");
+        redirectAttributes.addFlashAttribute("success", "Test case review accepted");
+        return "redirect:/change-requests/" + id + "?tab=cases";
+    }
+
+    @PostMapping("/{id}/test-case-review/reject")
+    @PreAuthorize(TC_REVIEW_ASSIGNED)
+    public String rejectTestbook(@PathVariable Long id,
+                                 @RequestParam(required = false) String rejectionMessage,
+                                 RedirectAttributes redirectAttributes) {
+        String notified = testCaseReviewService.reject(id, rejectionMessage);
+        redirectAttributes.addFlashAttribute("success", notified == null
+                ? "Testbook rejected. No QA is set on this change request, so nobody was emailed."
+                : "Testbook rejected and " + notified + " was emailed your message");
         return "redirect:/change-requests/" + id + "?tab=cases";
     }
 
@@ -346,6 +392,7 @@ public class CrController {
         model.addAttribute("projects", projectService.listActive());
         model.addAttribute("developers", userService.findDevelopers());
         model.addAttribute("qaLeads", userService.findQaUsers());
+        model.addAttribute("qaUsers", userService.findQaUsers());
         model.addAttribute("saLeads", userService.findSaUsers());
 
     }
@@ -364,6 +411,7 @@ public class CrController {
         form.setSaLeadId(cr.getSaLead() == null ? null : cr.getSaLead().getId());
         form.setDevelopmentOwnerId(cr.getDevelopmentOwner() == null ? null : cr.getDevelopmentOwner().getId());
         form.setQaLeadId(cr.getQaLead() == null ? null : cr.getQaLead().getId());
+        form.setQaId(cr.getQa() == null ? null : cr.getQa().getId());
         form.setPlannedStartDate(cr.getPlannedStartDate() == null ? null : cr.getPlannedStartDate().toLocalDate());
         form.setPlannedEndDate(cr.getPlannedEndDate() == null ? null : cr.getPlannedEndDate().toLocalDate());
         form.setActualStartDate(cr.getActualStartDate() == null ? null : cr.getActualStartDate().toLocalDate());

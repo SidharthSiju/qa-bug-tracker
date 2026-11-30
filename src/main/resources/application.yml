@@ -85,11 +85,29 @@ app:
     fields: 'parent,summary,issuetype,status,priority,assignee,project,created,customfield_10066,customfield_10037,customfield_10038,customfield_10033,customfield_10034,customfield_10159,customfield_10146,customfield_10105,customfield_10150,customfield_10143'
     # Options offered by the "status" dropdown of the import search form.
     statuses: 'INITIATION,FEASIBILITY,DAC Build,HLD Build,HLG Approval,DEVELOPMENT,SIT,UAT'
+    # --- Sync of change requests that are not closed yet (Completed / Cancelled) -------------------------------
+    # Seed value of "Sync open change requests automatically" on Administration -> JIRA Configuration (editable there).
+    auto-sync-enabled: false
+    # When the automatic sync runs (sec min hour day month weekday). Read at start-up: a change needs a restart.
+    sync-cron: '0 0 */6 * * *'
+    # Issue keys per JIRA search (key in (...)); 1-100.
+    sync-batch-size: 50
+    # JIRA statuses meaning "finished in JIRA": the change request is flagged "Closed in JIRA" (its status here is
+    # never changed) and its QA Lead and SA Lead are told once.
+    sync-closed-statuses: 'Done,Closed,Cancelled,Canceled,Resolved,Rejected,Released'
+    # The sync also imports open JIRA stories that have no change request yet (seed values; editable on the screen).
+    # {{statuses}} becomes the "statuses" options above, quoted.
+    sync-import-enabled: true
+    sync-import-jql: 'project = OKQABUG AND issuetype in (Story,Task,Bug) AND status in ({{statuses}}) ORDER BY created ASC'
+    # Maximum stories one run looks at for import (1-1000, fetched in pages of 100).
+    sync-import-max-results: 500
   storage:
     type: local
     location: ./uploads
     max-file-size: 20971520
   mail:
+    # Linked from "CR Issue Tracker" in the footer of every notification email. Set per environment.
+    app-url: https://tst-portal.ooredoo.com.kw/issue-tracker
     # When true, notifications are emailed through the transport selected below.
     enabled: false
     # smtp = intranet SMTP relay, soap = corporate SOAP email adapter.

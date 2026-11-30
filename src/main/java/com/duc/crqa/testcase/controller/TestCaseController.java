@@ -9,7 +9,14 @@ import com.duc.crqa.cr.service.ChangeRequestService;
 import com.duc.crqa.testcase.dto.TestCaseForm;
 import com.duc.crqa.testcase.dto.TestCaseSearchCriteria;
 import com.duc.crqa.testcase.entity.TestCase;
+import com.duc.crqa.testcase.entity.TestCaseDocument;
 import com.duc.crqa.testcase.service.TestCaseBulkUploadService;
+import com.duc.crqa.testcase.service.TestCaseDocumentService;
+import java.nio.charset.StandardCharsets;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import com.duc.crqa.testcase.service.TestCaseService;
 import com.duc.crqa.testcycle.service.TestCycleService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,7 +44,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class TestCaseController {
 
     private static final Set<String> SORTABLE = Set.of("testCaseNumber", "title", "cr.crNumber",
-            "cycle.cycleNumber", "priority", "status", "executedBy");
+            "cycle.cycleNumber", "priority", "portalStatus", "executedBy");
 
     private static final String CASE_EDIT =
             "hasAnyRole('ADMIN','SA_LEAD','QA_LEAD','QA_TESTER','DEVELOPER')";
@@ -50,17 +57,20 @@ public class TestCaseController {
     private final TestCycleService testCycleService;
     private final ChangeRequestService changeRequestService;
     private final UiSettingsService uiSettingsService;
+    private final TestCaseDocumentService documentService;
 
     public TestCaseController(TestCaseService testCaseService,
                               TestCaseBulkUploadService testCaseBulkUploadService,
                               TestCycleService testCycleService,
                               ChangeRequestService changeRequestService,
-                              UiSettingsService uiSettingsService) {
+                              UiSettingsService uiSettingsService,
+                              TestCaseDocumentService documentService) {
         this.testCaseService = testCaseService;
         this.testCaseBulkUploadService = testCaseBulkUploadService;
         this.testCycleService = testCycleService;
         this.changeRequestService = changeRequestService;
         this.uiSettingsService = uiSettingsService;
+        this.documentService = documentService;
     }
 
     @GetMapping
@@ -147,6 +157,7 @@ public class TestCaseController {
         form.setCrId(crId);
         form.setCycleId(cycleId);
         model.addAttribute("testCaseForm", form);
+        model.addAttribute("documentAccept", TestCaseDocumentService.ACCEPT);
         if (crId == null) {
             // Opened from the Test Cases list: let the user pick the change request first.
             model.addAttribute("crs", changeRequestService.findAll());
@@ -164,23 +175,53 @@ public class TestCaseController {
     @PreAuthorize(CASE_EDIT)
     public String create(@Valid @ModelAttribute("testCaseForm") TestCaseForm form,
                          BindingResult bindingResult,
+                         @RequestParam(value = "document", required = false) MultipartFile document,
                          Model model,
                          RedirectAttributes redirectAttributes) {
-        if (bindingResult.hasErrors()) {
-            if (form.getCrId() == null) {
-                model.addAttribute("crs", changeRequestService.findAll());
-            } else {
-                model.addAttribute("cr", changeRequestService.getById(form.getCrId()));
-                model.addAttribute("cycles", testCycleService.listByCr(form.getCrId()));
-                if (form.getCycleId() != null) {
-                    model.addAttribute("cycle", testCycleService.getById(form.getCycleId()));
-                }
+        TestCaseDocumentService.PreparedDocument prepared = null;
+        if (!bindingResult.hasErrors()) {
+            try {
+                prepared = documentService.prepare(document);   // checked before the test case is created
+            } catch (IllegalArgumentException ex) {
+                model.addAttribute("error", ex.getMessage());
+                return createFormWithErrors(form, model);
             }
-            return "testcase/create";
+        }
+        if (bindingResult.hasErrors()) {
+            return createFormWithErrors(form, model);
         }
         TestCase testCase = testCaseService.create(form);
-        redirectAttributes.addFlashAttribute("success", "Test case " + testCase.getTestCaseNumber() + " created");
+        documentService.store(testCase.getId(), prepared);
+        redirectAttributes.addFlashAttribute("success", "Test case " + testCase.getTestCaseNumber() + " created"
+                + (prepared == null ? "" : " with document " + prepared.fileName()));
         return "redirect:/test-cases/" + testCase.getId();
+    }
+
+    private String createFormWithErrors(TestCaseForm form, Model model) {
+        if (form.getCrId() == null) {
+            model.addAttribute("crs", changeRequestService.findAll());
+        } else {
+            model.addAttribute("cr", changeRequestService.getById(form.getCrId()));
+            model.addAttribute("cycles", testCycleService.listByCr(form.getCrId()));
+            if (form.getCycleId() != null) {
+                model.addAttribute("cycle", testCycleService.getById(form.getCycleId()));
+            }
+        }
+        model.addAttribute("documentAccept", TestCaseDocumentService.ACCEPT);
+        return "testcase/create";
+    }
+
+    /** Downloads the test case's Word document. */
+    @GetMapping("/{id}/document")
+    public ResponseEntity<byte[]> downloadDocument(@PathVariable Long id) {
+        TestCaseDocument document = documentService.get(id);
+        String contentType = document.getContentType() == null
+                ? MediaType.APPLICATION_OCTET_STREAM_VALUE : document.getContentType();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(contentType))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(document.getFileName(), StandardCharsets.UTF_8).build().toString())
+                .body(document.getContent());
     }
 
     @GetMapping("/{id}")
@@ -191,6 +232,7 @@ public class TestCaseController {
                          @RequestParam(defaultValue = "0") int historyPage,
                          Model model) {
         model.addAttribute("testCase", testCaseService.getById(id));
+        model.addAttribute("document", documentService.info(id));
         model.addAttribute("statuses", TestCaseStatus.values());
         model.addAttribute("historyPage", testCaseService.searchHistory(id, historySearch,
                 PageRequest.of(historyPage, uiSettingsService.rowsPerPage(), SortSupport.resolve(historySort, historyDir,
@@ -207,6 +249,8 @@ public class TestCaseController {
         TestCase testCase = testCaseService.getById(id);
         model.addAttribute("testCaseForm", toForm(testCase));
         model.addAttribute("testCase", testCase);
+        model.addAttribute("document", documentService.info(id));
+        model.addAttribute("documentAccept", TestCaseDocumentService.ACCEPT);
         model.addAttribute("cr", testCase.getCr());
         model.addAttribute("cycles", testCycleService.listByCr(testCase.getCr().getId()));
         if (testCase.getCycle() != null) {
@@ -220,21 +264,46 @@ public class TestCaseController {
     public String update(@PathVariable Long id,
                          @Valid @ModelAttribute("testCaseForm") TestCaseForm form,
                          BindingResult bindingResult,
+                         @RequestParam(value = "document", required = false) MultipartFile document,
+                         @RequestParam(defaultValue = "false") boolean removeDocument,
                          Model model,
                          RedirectAttributes redirectAttributes) {
-        if (bindingResult.hasErrors()) {
-            TestCase testCase = testCaseService.getById(id);
-            model.addAttribute("testCase", testCase);
-            model.addAttribute("cr", testCase.getCr());
-            model.addAttribute("cycles", testCycleService.listByCr(testCase.getCr().getId()));
-            if (form.getCycleId() != null) {
-                model.addAttribute("cycle", testCycleService.getById(form.getCycleId()));
+        TestCaseDocumentService.PreparedDocument prepared = null;
+        if (!bindingResult.hasErrors()) {
+            try {
+                prepared = documentService.prepare(document);   // checked before anything is saved
+            } catch (IllegalArgumentException ex) {
+                model.addAttribute("error", ex.getMessage());
+                return editFormWithErrors(id, form, model);
             }
-            return "testcase/edit";
+        }
+        if (bindingResult.hasErrors()) {
+            return editFormWithErrors(id, form, model);
         }
         testCaseService.update(id, form);
-        redirectAttributes.addFlashAttribute("success", "Test case updated");
+        String documentNote = "";
+        if (prepared != null) {
+            documentService.store(id, prepared);           // a new file replaces the old one
+            documentNote = "; document " + prepared.fileName() + " saved";
+        } else if (removeDocument) {
+            documentService.delete(id);
+            documentNote = "; document removed";
+        }
+        redirectAttributes.addFlashAttribute("success", "Test case updated" + documentNote);
         return "redirect:/test-cases/" + id;
+    }
+
+    private String editFormWithErrors(Long id, TestCaseForm form, Model model) {
+        TestCase testCase = testCaseService.getById(id);
+        model.addAttribute("testCase", testCase);
+        model.addAttribute("document", documentService.info(id));
+        model.addAttribute("documentAccept", TestCaseDocumentService.ACCEPT);
+        model.addAttribute("cr", testCase.getCr());
+        model.addAttribute("cycles", testCycleService.listByCr(testCase.getCr().getId()));
+        if (form.getCycleId() != null) {
+            model.addAttribute("cycle", testCycleService.getById(form.getCycleId()));
+        }
+        return "testcase/edit";
     }
 
     private TestCaseForm toForm(TestCase testCase) {

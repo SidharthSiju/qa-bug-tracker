@@ -35,6 +35,24 @@ public class JiraConfig extends IdEntity {
     @Column(name = "client_side", nullable = false)
     private boolean clientSide = false;
 
+    /**
+     * When true (and the integration is enabled, configured and running server-side) the scheduled job
+     * ({@code app.jira.sync-cron}) refreshes every change request that is not closed yet from JIRA.
+     */
+    @Column(name = "auto_sync_enabled", nullable = false)
+    private boolean autoSyncEnabled = false;
+
+    /** When true the sync (manual and scheduled) also imports open JIRA stories that have no change request yet. */
+    @Column(name = "sync_import_enabled", nullable = false)
+    private boolean syncImportEnabled = true;
+
+    /**
+     * JQL that finds the "open" JIRA stories the sync imports. {@code {{statuses}}} is replaced with the status
+     * options of the import search form, quoted and comma-separated.
+     */
+    @Column(name = "sync_import_jql", length = 4000)
+    private String syncImportJql;
+
     @Column(name = "base_url", length = 500)
     private String baseUrl;
 

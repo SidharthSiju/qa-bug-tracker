@@ -64,11 +64,11 @@ public class TestCaseService {
         TestCase testCase = new TestCase();
         testCase.setTestCaseNumber(numberGeneratorService.nextTestCaseNumber());
         testCase.setCr(cr);
-        testCase.setStatus(TestCaseStatus.NOT_EXECUTED);
+        testCase.setPortalStatus(TestCaseStatus.NOT_EXECUTED);
         applyForm(testCase, form);
 
         TestCase saved = testCaseRepository.save(testCase);
-        addActivity(saved, "CREATED", null, saved.getStatus(), null);
+        addActivity(saved, "CREATED", null, saved.getPortalStatus(), null);
         auditService.record("TEST_CASE_CREATED", "TEST_CASE", saved.getId(), null, saved.getTestCaseNumber());
         return saved;
     }
@@ -138,7 +138,7 @@ public class TestCaseService {
                 predicates.add(cb.equal(root.get("cycle").get("id"), criteria.getCycleId()));
             }
             if (criteria.getStatus() != null) {
-                predicates.add(cb.equal(root.get("status"), criteria.getStatus()));
+                predicates.add(cb.equal(root.get("portalStatus"), criteria.getStatus()));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
@@ -205,8 +205,8 @@ public class TestCaseService {
     }
 
     private TestCase applyExecution(TestCase testCase, TestCaseStatus status, String actualResult) {
-        TestCaseStatus old = testCase.getStatus();
-        testCase.setStatus(status);
+        TestCaseStatus old = testCase.getPortalStatus();
+        testCase.setPortalStatus(status);
         testCase.setActualResult(actualResult);
         testCase.setExecutedBy(currentUserService.currentUserId());
         testCase.setExecutedAt(LocalDateTime.now());

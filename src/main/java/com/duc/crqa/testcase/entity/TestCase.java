@@ -83,9 +83,18 @@ public class TestCase extends IdEntity {
     @Column(name = "issue_link", length = 100)
     private String issueLink;
 
+    /**
+     * Kept empty: the application no longer reads or writes it (the execution status is {@link #portalStatus}).
+     * Reserved for a status coming from elsewhere.
+     */
     @Enumerated(EnumType.STRING)
-    @Column(length = 30)
-    private TestCaseStatus status = TestCaseStatus.NOT_EXECUTED;
+    @Column(name = "status", length = 30)
+    private TestCaseStatus status;
+
+    /** The execution status maintained in this portal (Not executed / Pass / Fail / Blocked / Not applicable). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "portal_status", length = 30)
+    private TestCaseStatus portalStatus = TestCaseStatus.NOT_EXECUTED;
 
     @Column(name = "executed_by")
     private Long executedBy;

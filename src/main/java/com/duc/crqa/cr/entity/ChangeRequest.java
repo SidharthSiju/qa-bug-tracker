@@ -83,6 +83,11 @@ public class ChangeRequest extends AuditedEntity {
     @JoinColumn(name = "sa_id")
     private User saLead;
 
+    /** The QA engineer working on the change request (next to its QA Lead). */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "qa_id")
+    private User qa;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private CrStatus status = CrStatus.CREATED;

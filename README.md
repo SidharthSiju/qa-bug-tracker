@@ -217,6 +217,51 @@ screen is `/admin/jira-config` (ADMIN). JIRA is called over HTTP basic auth with
 configurable timeout, and failures are reported on the page — an unreachable or misconfigured JIRA never affects the
 rest of the application.
 
+### Syncing open change requests from JIRA
+
+Change requests that are **not closed yet** (any status except `COMPLETED` and `CANCELLED`) and have a story number
+are kept in step with their JIRA issue, automatically and on demand:
+
+* **Automatic** — tick **Sync open change requests automatically** on Administration → JIRA Configuration. The job runs
+  on `app.jira.sync-cron` (default every two hours, `0 0 */2 * * *`; read at start-up, so a new schedule needs a
+  restart — the switch itself is read on every run).
+* **Manual** — **Sync from JIRA** on the Change Requests list (every open change request) and **Refresh from JIRA** on a
+  change request's page (that one, even when it is closed). Same roles as the import.
+
+**Sync from JIRA** (and the automatic sync) also **imports the open JIRA stories that have no change request yet**,
+when *Also import open JIRA stories* is ticked (the default). It searches the *Open stories JQL* — by default
+`project = OKQABUG AND issuetype in (Story,Task,Bug) AND status in ({{statuses}}) ORDER BY created ASC`, where
+`{{statuses}}` is the import form's status options, quoted — and imports every story whose key is not on any change
+request yet (in any status, so a story whose change request is completed is never imported again), exactly like
+*Import from JIRA*: a new change request with its default test cycle and test case, or the existing Epic + Name change
+request linked to the story. Up to `app.jira.sync-import-max-results` (500) stories are looked at per run. The
+automatic sync has no logged-in user, so it creates them as the ADMIN who last saved the JIRA Configuration screen
+(falling back to the first active ADMIN); *Refresh from JIRA* on one change request never imports.
+
+What a sync does, per existing change request:
+
+* the issue is looked up by its **story number** (issue key), in batches of `app.jira.sync-batch-size` keys per
+  `key in (...)` search. If JIRA rejects a batch (it fails the whole JQL when one key no longer exists) or misses a key,
+  those keys are retried one by one; an issue moved to another project is followed to its new key;
+* the JIRA-owned values are refreshed — **name** (a summary edited in JIRA renames the change request instead of
+  creating a duplicate, as the name-matched import would), **story number**, **description** (`CM PM : CM SA`),
+  **DAC/HLD submit dates** — and SA Lead, development owner, QA Lead and planned start date are filled in only while
+  still empty. Status, priority, complexity, environment and project are **never** changed;
+* nothing is written, logged or notified when JIRA holds the same values. When something changed, a `JIRA_SYNC`
+  activity and a `CR_SYNCED_FROM_JIRA` audit entry are recorded and the QA Lead and SA Lead get one notification
+  listing what changed;
+* when the issue reaches a status in `app.jira.sync-closed-statuses` (default
+  `Done,Closed,Cancelled,Canceled,Resolved,Rejected,Released`) the change request shows a **Closed in JIRA** flag and its
+  QA Lead and SA Lead are told once. Closing the change request stays a QA decision.
+
+Each change request's JIRA status, last sync, last change and last problem are kept in `IT_jira_cr_sync` (shown under
+the status badge on its page) and every run's counts in `IT_jira_sync_run` (shown on the list and the configuration
+screen). They live in their own tables so a sync never bumps the change request's optimistic-lock version (an open edit
+form keeps working) and the `SELECT t.*` archive copy of change requests is unaffected. Only one sync runs at a time.
+
+The sync is run by **this server**, so it is unavailable while *Connect to JIRA from the user's browser* is ticked; give
+the server a route to JIRA (for example the proxy settings below) to use it.
+
 ### When the application server cannot reach JIRA
 
 A locked-down server usually has no internet route, while the users' browsers do. **Connect to JIRA from the user's

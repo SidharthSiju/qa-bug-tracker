@@ -33,6 +33,17 @@ public interface ChangeRequestRepository extends JpaRepository<ChangeRequest, Lo
 
     Page<ChangeRequest> findByStatusInOrderByCreatedAtDesc(List<CrStatus> statuses, Pageable pageable);
 
+    /** Change requests the JIRA sync looks at: not in one of the given (closed) statuses and linked to a story. */
+    @Query("select c from ChangeRequest c where c.status not in :closed and c.storyNumber is not null order by c.id")
+    List<ChangeRequest> findJiraSyncCandidates(@org.springframework.data.repository.query.Param("closed")
+                                               java.util.Collection<CrStatus> closed);
+
+    /** Every story number already linked to a change request (any status), upper-cased. */
+    @Query("select distinct upper(trim(c.storyNumber)) from ChangeRequest c where c.storyNumber is not null")
+    List<String> findAllStoryNumbersUpper();
+
+    Optional<ChangeRequest> findFirstByStoryNumberIgnoreCaseOrderByIdDesc(String storyNumber);
+
     @Query("select c.status, count(c) from ChangeRequest c group by c.status")
     List<Object[]> countGroupByStatus();
 }

@@ -62,4 +62,36 @@ public class JiraProperties {
 
     /** Comma-separated options offered by the "status" dropdown on the import search form. */
     private String statuses = "INITIATION,FEASIBILITY,DAC Build,HLD Build,HLG Approval,DEVELOPMENT,SIT,UAT";
+
+    /** Seed value of the "Sync automatically" switch (editable at runtime on Administration -> JIRA Configuration). */
+    private boolean autoSyncEnabled = false;
+
+    /**
+     * When the automatic sync runs (Spring 6-field cron). Read at start-up, so changing it needs a restart; the
+     * on/off switch itself is read on every run.
+     */
+    private String syncCron = "0 0 */2 * * *";
+
+    /** How many issue keys go into one {@code key in (...)} search. */
+    private int syncBatchSize = 50;
+
+    /**
+     * JIRA statuses (case-insensitive, comma-separated) that mean the issue is finished in JIRA. A change request
+     * whose issue reaches one is flagged "Closed in JIRA" and its QA Lead and SA Lead are told once; its status here
+     * is never changed by the sync.
+     */
+    private String syncClosedStatuses = "Done,Closed,Cancelled,Canceled,Resolved,Rejected,Released";
+
+    /** Seed value of "Also import open JIRA stories" (editable on Administration -> JIRA Configuration). */
+    private boolean syncImportEnabled = true;
+
+    /**
+     * Seed JQL of the stories the sync imports when they have no change request yet. {@code {{statuses}}} becomes the
+     * import form's status options (the open workflow statuses), quoted.
+     */
+    private String syncImportJql = "project = OKQABUG AND issuetype in (Story,Task,Bug) AND status in ({{statuses}}) "
+            + "ORDER BY created ASC";
+
+    /** Upper limit of stories one sync run looks at for import (fetched in pages of 100). */
+    private int syncImportMaxResults = 500;
 }

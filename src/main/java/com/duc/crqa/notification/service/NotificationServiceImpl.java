@@ -23,13 +23,16 @@ public class NotificationServiceImpl implements NotificationService {
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
     private final EmailNotifier emailNotifier;
+    private final com.duc.crqa.config.MailProperties mailProperties;
 
     public NotificationServiceImpl(NotificationRepository notificationRepository,
                                    UserRepository userRepository,
-                                   EmailNotifier emailNotifier) {
+                                   EmailNotifier emailNotifier,
+                                   com.duc.crqa.config.MailProperties mailProperties) {
         this.notificationRepository = notificationRepository;
         this.userRepository = userRepository;
         this.emailNotifier = emailNotifier;
+        this.mailProperties = mailProperties;
     }
 
     @Override
@@ -155,18 +158,82 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     @Transactional
+    public void notifyCrSyncedFromJira(ChangeRequest cr, String changes) {
+        String subject = "Change request synced from JIRA: " + cr.getCrNumber();
+        String message = "The JIRA sync updated " + cr.getCrName() + " (story " + cr.getStoryNumber() + "): "
+                + changes + ".";
+        notifyCrLeads(cr, "CR_SYNCED_FROM_JIRA", subject, message);
+    }
+
+    @Override
+    @Transactional
+    public void notifyCrClosedInJira(ChangeRequest cr, String jiraStatus) {
+        String subject = "JIRA issue closed for " + cr.getCrNumber();
+        String message = "Story " + cr.getStoryNumber() + " (" + cr.getCrName() + ") is now \"" + jiraStatus
+                + "\" in JIRA while the change request is still " + cr.getStatus()
+                + " here. Review it and close the change request if QA is finished.";
+        notifyCrLeads(cr, "CR_CLOSED_IN_JIRA", subject, message);
+    }
+
+    private void notifyCrLeads(ChangeRequest cr, String type, String subject, String message) {
+        if (cr.getQaLead() != null) {
+            create(cr.getQaLead(), type, subject, message, "CR", cr.getId());
+        }
+        if (cr.getSaLead() != null && (cr.getQaLead() == null
+                || !cr.getSaLead().getId().equals(cr.getQaLead().getId()))) {
+            create(cr.getSaLead(), type, subject, message, "CR", cr.getId());
+        }
+    }
+
+    @Override
+    @Transactional
     public void notifyTestCaseReview(ChangeRequest cr, TestCaseReviewStage stage) {
-        User recipient = stage == TestCaseReviewStage.SA_LEAD ? cr.getSaLead() : cr.getQaLead();
+        notifyTestCaseReview(cr, stage, null);
+    }
+
+    @Override
+    @Transactional
+    public void notifyTestCaseReview(ChangeRequest cr, TestCaseReviewStage stage, EmailAttachment testbook) {
+        User recipient = reviewerFor(cr, stage);
         if (recipient == null) {
             return;
         }
+        String message = "Test cases for " + cr.getCrNumber() + " (" + cr.getCrName() + ") are ready for "
+                + stage.label() + " review."
+                + (testbook == null ? "" : " The testbook " + testbook.fileName() + " is attached.");
         create(recipient, "TC_REVIEW", "Test case review (" + stage.label() + "): " + cr.getCrNumber(),
-                "Test cases for " + cr.getCrNumber() + " are ready for " + stage.label() + " review.",
-                "CR", cr.getId());
+                message, "CR", cr.getId(), testbook);
+    }
+
+    @Override
+    @Transactional
+    public void notifyTestbookRejected(ChangeRequest cr, TestCaseReviewStage stage, User recipient,
+                                       String reviewerName, String message, EmailAttachment testbook) {
+        if (recipient == null) {
+            return;
+        }
+        String text = reviewerName + " rejected the testbook"
+                + (testbook == null ? "" : " " + testbook.fileName())
+                + " of " + cr.getCrNumber() + " (" + cr.getCrName() + ") at the " + stage.label() + " review.\n\n"
+                + "Message from " + reviewerName + ":\n" + message + "\n\n"
+                + "Update the testbook and ask the QA Lead to send the review again."
+                + (testbook == null ? "" : " The rejected testbook is attached.");
+        create(recipient, "TC_TESTBOOK_REJECTED", "Testbook rejected (" + stage.label() + "): " + cr.getCrNumber(),
+                text, "CR", cr.getId(), testbook);
+    }
+
+    /** Who reviews: the change request's QA Lead, the only person who can accept or reject the review. */
+    public static User reviewerFor(ChangeRequest cr, TestCaseReviewStage stage) {
+        return cr.getQaLead();
     }
 
     private void create(User recipient, String type, String subject, String message,
                         String referenceType, Long referenceId) {
+        create(recipient, type, subject, message, referenceType, referenceId, null);
+    }
+
+    private void create(User recipient, String type, String subject, String message,
+                        String referenceType, Long referenceId, EmailAttachment attachment) {
         Notification notification = new Notification();
         notification.setRecipient(recipient);
         notification.setType(type);
@@ -178,13 +245,14 @@ public class NotificationServiceImpl implements NotificationService {
 
         // A user who opted out keeps the in-app notification but is not emailed.
         if (recipient.isEmailNotifications() && recipient.getEmail() != null && !recipient.getEmail().isBlank()) {
-            emailNotifier.send(recipient.getEmail(), subject, emailBody(message));
+            emailNotifier.send(recipient.getEmail(), subject, emailBody(message), attachment);
         }
     }
 
     /** The in-app message plus a short footer, so a mail read out of context still says where it came from. */
-    private static String emailBody(String message) {
+    private String emailBody(String message) {
         String body = message == null || message.isBlank() ? "You have a new notification." : message;
-        return body + "\n\n--\nCR Issue Tracker - sign in to see the details.";
+        // "CR Issue Tracker" becomes a link to app.mail.app-url in the HTML version (see EmailFormat).
+        return body + "\n\n--\n" + EmailFormat.footer(mailProperties.getAppUrl());
     }
 }

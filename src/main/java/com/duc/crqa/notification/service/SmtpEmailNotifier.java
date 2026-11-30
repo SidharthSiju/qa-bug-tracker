@@ -5,7 +5,9 @@ import com.duc.crqa.mail.service.MailConfigService;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -31,6 +33,12 @@ public class SmtpEmailNotifier implements EmailNotifier {
     @Override
     @Async("notificationExecutor")
     public void send(String to, String subject, String body) {
+        send(to, subject, body, null);
+    }
+
+    @Override
+    @Async("notificationExecutor")
+    public void send(String to, String subject, String body, EmailAttachment attachment) {
         if (to == null || to.isBlank()) {
             return;
         }
@@ -41,7 +49,7 @@ public class SmtpEmailNotifier implements EmailNotifier {
             return;
         }
         try {
-            deliver(to, subject, body);
+            deliver(to, subject, body, attachment);
         } catch (Exception ex) {
             log.warn("Could not email the notification to {}: {}", to, ex.getMessage());
         }
@@ -56,21 +64,36 @@ public class SmtpEmailNotifier implements EmailNotifier {
         if (to == null || to.isBlank()) {
             throw new IllegalArgumentException("Enter an address to send the test email to");
         }
-        deliver(to, subject, body);
+        deliver(to, subject, body, null);
     }
 
-    private void deliver(String to, String subject, String body) {
+    private void deliver(String to, String subject, String body, EmailAttachment attachment) {
         MailConfig config = mailConfigService.current();
         JavaMailSenderImpl sender = mailSender(config);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(config.getFromAddress());
-        message.setTo(to);
-        message.setSubject(subject == null ? "CR Issue Tracker notification" : subject);
-        message.setText(body == null ? "" : body);
-        sender.send(message);
-
-        log.info("Notification email sent to {} ({})", to, subject);
+        // Plain text plus an HTML version (where the footer's "CR Issue Tracker" is a link), and the attachment.
+        boolean withAttachment = attachment != null && attachment.content() != null;
+        String text = body == null ? "" : body;
+        MimeMessage mime = sender.createMimeMessage();
+        try {
+            MimeMessageHelper helper = new MimeMessageHelper(mime, true, "UTF-8");
+            helper.setFrom(config.getFromAddress());
+            helper.setTo(to);
+            helper.setSubject(subject == null ? "CR Issue Tracker notification" : subject);
+            helper.setText(text, EmailFormat.toHtml(text));
+            if (withAttachment) {
+                helper.addAttachment(attachment.fileName(), new ByteArrayResource(attachment.content()),
+                        attachment.contentTypeOrDefault());
+            }
+        } catch (jakarta.mail.MessagingException ex) {
+            throw new IllegalStateException("Could not build the email: " + ex.getMessage(), ex);
+        }
+        sender.send(mime);
+        if (withAttachment) {
+            log.info("Notification email sent to {} ({}) with attachment {}", to, subject, attachment.fileName());
+        } else {
+            log.info("Notification email sent to {} ({})", to, subject);
+        }
     }
 
     private JavaMailSenderImpl mailSender(MailConfig config) {

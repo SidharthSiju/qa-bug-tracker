@@ -20,6 +20,11 @@ public record JiraCrMapping(
         String storyNumber,
         String description,
         LocalDate dacSubmitDate,
-        LocalDate hldSubmitDate
+        LocalDate hldSubmitDate,
+        String jiraPriority,
+        LocalDate kickoffDate,
+        String solutionArchitect,
+        String qaLead,
+        String developer
         ) implements Serializable {
 }

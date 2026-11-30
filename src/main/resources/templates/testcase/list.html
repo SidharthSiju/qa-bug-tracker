@@ -84,7 +84,7 @@
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead>
-                    <tr><th th:if="${canEditTestCases or canDeleteTestCases}" style="width:2rem;"><input type="checkbox" data-check-all title="Select all"></th><th data-sort="testCaseNumber">Number</th><th data-sort="title">Summary</th><th data-sort="cr.crNumber">CR</th><th data-sort="cycle.cycleNumber">Cycle</th><th data-sort="priority">Priority</th><th data-sort="status">Status</th><th data-sort="executedBy">Executed By</th><th></th></tr>
+                    <tr><th th:if="${canEditTestCases or canDeleteTestCases}" style="width:2rem;"><input type="checkbox" data-check-all title="Select all"></th><th data-sort="testCaseNumber">Number</th><th data-sort="title">Summary</th><th data-sort="cr.crNumber">CR</th><th data-sort="cycle.cycleNumber">Cycle</th><th data-sort="priority">Priority</th><th data-sort="portalStatus">Portal Status</th><th data-sort="executedBy">Executed By</th><th></th></tr>
                     </thead>
                     <tbody>
                     <tr th:each="testCase : ${page.content}">
@@ -94,7 +94,7 @@
                         <td th:text="${testCase.cr.crNumber}"></td>
                         <td th:text="${testCase.cycle != null ? testCase.cycle.displayLabel() : ''}"></td>
                         <td th:text="${testCase.priority}"></td>
-                        <td th:text="${testCase.status}"></td>
+                        <td th:text="${testCase.portalStatus}"></td>
                         <td th:text="${testCase.executedBy != null ? userMap[testCase.executedBy]?.displayLabel() : ''}"></td>
                         <td class="text-end">
                             <a class="btn btn-sm btn-outline-secondary" th:href="@{/test-cases/{id}(id=${testCase.id})}">

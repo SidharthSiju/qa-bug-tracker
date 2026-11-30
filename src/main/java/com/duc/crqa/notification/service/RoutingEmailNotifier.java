@@ -36,6 +36,11 @@ public class RoutingEmailNotifier implements EmailNotifier {
     }
 
     @Override
+    public void send(String to, String subject, String body, EmailAttachment attachment) {
+        delegate().send(to, subject, body, attachment);
+    }
+
+    @Override
     public void sendNow(String to, String subject, String body) {
         delegate().sendNow(to, subject, body);
     }

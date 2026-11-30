@@ -39,6 +39,15 @@ public class SoapEmailNotifier implements EmailNotifier {
             Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
     /** Inserted as-is (already HTML): the template already wraps it in CDATA. */
     private static final String HTML_BODY_PLACEHOLDER = "htmlBodyDynamic";
+    /** The attachment, Base64-encoded, and its file name (both empty for a plain notification). */
+    private static final String ATTACHMENT_PLACEHOLDER = "attachmentDynamic";
+    private static final String ATTACHMENT_NAME_PLACEHOLDER = "attachmentNameDynamic";
+    /**
+     * Templates saved before attachments were supported carry empty {@code <emailAttachment>} /
+     * {@code <attachmentName>} elements; those are filled in as if they held the placeholders.
+     */
+    private static final Pattern EMPTY_ATTACHMENT = Pattern.compile("<emailAttachment\\s*/>|<emailAttachment>\\s*</emailAttachment>");
+    private static final Pattern EMPTY_ATTACHMENT_NAME = Pattern.compile("<attachmentName\\s*/>|<attachmentName>\\s*</attachmentName>");
 
     private final MailConfigService mailConfigService;
 
@@ -49,6 +58,12 @@ public class SoapEmailNotifier implements EmailNotifier {
     @Override
     @Async("notificationExecutor")
     public void send(String to, String subject, String body) {
+        send(to, subject, body, null);
+    }
+
+    @Override
+    @Async("notificationExecutor")
+    public void send(String to, String subject, String body, EmailAttachment attachment) {
         if (to == null || to.isBlank()) {
             return;
         }
@@ -58,7 +73,7 @@ public class SoapEmailNotifier implements EmailNotifier {
             return;
         }
         try {
-            deliver(to, subject, body);
+            deliver(to, subject, body, attachment);
         } catch (Exception ex) {
             log.warn("Could not email the notification to {} through the SOAP adapter: {}", to, ex.getMessage());
         }
@@ -73,15 +88,19 @@ public class SoapEmailNotifier implements EmailNotifier {
         if (to == null || to.isBlank()) {
             throw new IllegalArgumentException("Enter an address to send the test email to");
         }
-        deliver(to, subject, body);
+        deliver(to, subject, body, null);
     }
 
-    private void deliver(String to, String subject, String body) {
+    private void deliver(String to, String subject, String body, EmailAttachment attachment) {
         MailConfig config = mailConfigService.current();
         Map<String, String> values = placeholderValues(config, to, subject, body);
+        boolean withAttachment = attachment != null && attachment.content() != null;
+        values.put(ATTACHMENT_PLACEHOLDER, withAttachment
+                ? java.util.Base64.getEncoder().encodeToString(attachment.content()) : "");
+        values.put(ATTACHMENT_NAME_PLACEHOLDER, withAttachment ? nullToEmpty(attachment.fileName()) : "");
 
         String endpoint = substitute(config.getSoapEndpoint(), values, false);
-        String payload = substitute(config.getSoapPayload(), values, true);
+        String payload = substitute(withAttachmentSlots(config.getSoapPayload()), values, true);
 
         if (endpoint.isBlank()) {
             throw new IllegalStateException("No SOAP endpoint is configured");
@@ -101,6 +120,23 @@ public class SoapEmailNotifier implements EmailNotifier {
         values.put("username", nullToEmpty(config.getSoapUsername()));
         values.put("password", nullToEmpty(config.getSoapPassword()));
         return values;
+    }
+
+    /** Turns the empty attachment elements of an older template into the attachment placeholders. */
+    private static String withAttachmentSlots(String template) {
+        if (template == null) {
+            return null;
+        }
+        String result = template;
+        if (!result.contains("{{" + ATTACHMENT_PLACEHOLDER + "}}")) {
+            result = EMPTY_ATTACHMENT.matcher(result)
+                    .replaceFirst(Matcher.quoteReplacement("<emailAttachment>{{" + ATTACHMENT_PLACEHOLDER + "}}</emailAttachment>"));
+        }
+        if (!result.contains("{{" + ATTACHMENT_NAME_PLACEHOLDER + "}}")) {
+            result = EMPTY_ATTACHMENT_NAME.matcher(result)
+                    .replaceFirst(Matcher.quoteReplacement("<attachmentName>{{" + ATTACHMENT_NAME_PLACEHOLDER + "}}</attachmentName>"));
+        }
+        return result;
     }
 
     /** Replaces every {@code {{name}}}; values are XML-escaped for the payload and left raw in the URL. */
@@ -195,9 +231,12 @@ public class SoapEmailNotifier implements EmailNotifier {
         return value.replace("]]>", "]]]]><![CDATA[>");
     }
 
-    /** Escapes the message and turns line breaks into {@code <br>}, because the template expects HTML. */
+    /**
+     * The HTML the template expects: escaped text, {@code <br>} line breaks and the footer's "CR Issue Tracker" linked
+     * to the application (see {@link EmailFormat}).
+     */
     private static String toHtml(String body) {
-        return xml(nullToEmpty(body)).replace("\r\n", "\n").replace("\n", "<br>\n");
+        return EmailFormat.toHtml(nullToEmpty(body));
     }
 
     private static String snippet(String value) {

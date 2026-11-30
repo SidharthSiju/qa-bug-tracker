@@ -29,6 +29,8 @@ import com.duc.crqa.testcycle.service.TestCycleService;
 import com.duc.crqa.user.entity.User;
 import com.duc.crqa.user.repository.UserRepository;
 import jakarta.persistence.criteria.Predicate;
+
+import java.lang.System.Logger;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,6 +105,20 @@ public class ChangeRequestService {
                 .orElseThrow(() -> new ResourceNotFoundException("Change request not found: " + id));
     }
 
+    private static CrPriority mapPriority(String jira) {
+        if (jira == null) return CrPriority.MEDIUM;
+        return switch (jira.trim().toUpperCase()) {
+            case "P1", "HIGHEST", "BLOCKER", "CRITICAL", "HIGH" -> CrPriority.HIGH;
+            case "P3", "P4", "LOW", "LOWEST" -> CrPriority.LOW;
+            default -> CrPriority.MEDIUM;
+        };
+    }
+
+    private Long userIdByName(String name) {
+        String n = trimToNull(name);
+        return n == null ? null : userRepository.findFirstByDisplayNameIgnoreCase(n).map(User::getId).orElse(null);
+    }
+    
     @Transactional
     public ChangeRequest create(CrForm form) {
         ChangeRequest cr = new ChangeRequest();
@@ -248,6 +264,21 @@ public class ChangeRequestService {
             if (cr.getEnvironment() == null || cr.getEnvironment().isBlank()) {
                 cr.setEnvironment(JIRA_DEFAULT_ENVIRONMENT);
             }
+            if (cr.getPlannedStartDate() == null && mapping.kickoffDate() != null) {
+                cr.setPlannedStartDate(mapping.kickoffDate().atStartOfDay());
+            }
+            if (cr.getSaLead() == null) {
+                Long id = userIdByName(mapping.solutionArchitect());
+                if (id != null) cr.setSaLead(resolveUser(id));
+            }
+            if (cr.getDevelopmentOwner() == null) {
+                Long id = userIdByName(mapping.developer());
+                if (id != null) cr.setDevelopmentOwner(resolveUser(id));
+            }
+            if (cr.getQaLead() == null) {
+                Long id = userIdByName(mapping.qaLead());
+                if (id != null) cr.setQaLead(resolveUser(id));
+            }
             cr.setUpdatedBy(currentUserService.currentUserId());
 
             ChangeRequest saved = changeRequestRepository.save(cr);
@@ -263,16 +294,112 @@ public class ChangeRequestService {
         form.setStoryNumber(storyNumber);
         form.setDescription(description);
         form.setEnvironment(JIRA_DEFAULT_ENVIRONMENT);
-        form.setPriority(CrPriority.MEDIUM);
         form.setComplexity(Complexity.MEDIUM);
         form.setDacSubmitDate(mapping.dacSubmitDate());
         form.setHldSubmitDate(mapping.hldSubmitDate());
+        form.setPriority(mapPriority(mapping.jiraPriority()));
+        form.setPlannedStartDate(mapping.kickoffDate());
+        form.setSaLeadId(userIdByName(mapping.solutionArchitect()));
+        form.setQaLeadId(userIdByName(mapping.qaLead()));
+        form.setDevelopmentOwnerId(userIdByName(mapping.developer()));
         // The project is left unset so the default project is used; every other field keeps its default value and can
         // be completed later from the change request screens.
-
+        
+        System.out.printf("JIRA import {%s}: priority={%s}, kickoff={%s}, sa={%s}, dev={%s}, qa={%s}",
+                mapping.storyNumber(), mapping.jiraPriority(), mapping.kickoffDate(),
+                mapping.solutionArchitect(), mapping.developer(), mapping.qaLead());
         ChangeRequest saved = create(form);
         auditService.record("CR_IMPORTED_FROM_JIRA", "CHANGE_REQUEST", saved.getId(), null, saved.getCrNumber());
         return true;
+    }
+
+    /**
+     * Refreshes an existing change request from its JIRA issue (the JIRA sync, manual or scheduled).
+     *
+     * <p>The change request is identified by id (the sync matched it on its story number), so an issue whose summary
+     * was edited in JIRA renames the change request instead of creating a duplicate as a name-matched import would.
+     * The values JIRA owns are refreshed — name, story number (an issue moved to another project gets a new key),
+     * description and the DAC/HLD submit dates — and the owners and planned start date are only filled in while
+     * still empty, exactly like the import. Status, priority, environment and project are never touched.
+     *
+     * <p>Nothing is written, logged or notified when JIRA holds the same values, so a frequent sync stays quiet.
+     *
+     * @param actor the username recorded in the audit log (the scheduled job has no logged-in user)
+     * @return the labels of the fields that changed; empty when the change request was already up to date
+     */
+    @Transactional
+    public List<String> syncFromJira(Long crId, JiraCrMapping mapping, String actor) {
+        ChangeRequest cr = getById(crId);
+        String oldValue = summarize(cr);
+        List<String> changes = new ArrayList<>();
+
+        String crName = trimToNull(mapping.crName());
+        if (crName != null && !crName.equals(cr.getCrName())) {
+            if (changeRequestRepository.existsByCrNumberAndCrNameAndIdNot(cr.getCrNumber(), crName, crId)) {
+                throw new IllegalArgumentException("JIRA renamed the story to \"" + crName + "\", but another change "
+                        + "request with Epic number " + cr.getCrNumber() + " already has that name");
+            }
+            cr.setCrName(crName);
+            changes.add("name");
+        }
+        String storyNumber = trimToNull(mapping.storyNumber());
+        if (storyNumber != null && !storyNumber.equalsIgnoreCase(trimToNull(cr.getStoryNumber()))) {
+            cr.setStoryNumber(storyNumber);
+            changes.add("story number");
+        }
+        String description = trimToNull(mapping.description());
+        if (description != null && !description.equals(cr.getDescription())) {
+            cr.setDescription(description);
+            changes.add("description");
+        }
+        if (mapping.dacSubmitDate() != null
+                && !mapping.dacSubmitDate().atStartOfDay().equals(cr.getDacSubmitDate())) {
+            cr.setDacSubmitDate(mapping.dacSubmitDate().atStartOfDay());
+            changes.add("DAC submit date");
+        }
+        if (mapping.hldSubmitDate() != null
+                && !mapping.hldSubmitDate().atStartOfDay().equals(cr.getHldSubmitDate())) {
+            cr.setHldSubmitDate(mapping.hldSubmitDate().atStartOfDay());
+            changes.add("HLD submit date");
+        }
+        if (cr.getPlannedStartDate() == null && mapping.kickoffDate() != null) {
+            cr.setPlannedStartDate(mapping.kickoffDate().atStartOfDay());
+            changes.add("planned start date");
+        }
+        if (cr.getSaLead() == null) {
+            Long id = userIdByName(mapping.solutionArchitect());
+            if (id != null) {
+                cr.setSaLead(resolveUser(id));
+                changes.add("SA Lead");
+            }
+        }
+        if (cr.getDevelopmentOwner() == null) {
+            Long id = userIdByName(mapping.developer());
+            if (id != null) {
+                cr.setDevelopmentOwner(resolveUser(id));
+                changes.add("development owner");
+            }
+        }
+        if (cr.getQaLead() == null) {
+            Long id = userIdByName(mapping.qaLead());
+            if (id != null) {
+                cr.setQaLead(resolveUser(id));
+                changes.add("QA Lead");
+            }
+        }
+
+        if (changes.isEmpty()) {
+            return changes;
+        }
+
+        cr.setUpdatedBy(currentUserService.currentUserId());
+        ChangeRequest saved = changeRequestRepository.save(cr);
+        String changed = String.join(", ", changes);
+        addActivity(saved, "JIRA_SYNC", "Synced from JIRA (story " + saved.getStoryNumber() + "): " + changed);
+        auditService.record(actor, "CR_SYNCED_FROM_JIRA", "CHANGE_REQUEST", saved.getId(), oldValue,
+                summarize(saved) + ", changed=" + changed);
+        notificationService.notifyCrSyncedFromJira(saved, changed);
+        return changes;
     }
 
     private static String trimToNull(String value) {
@@ -361,6 +488,11 @@ public class ChangeRequestService {
             cr.setSaLead(resolveUser(form.getSaLeadId()));
         } else {
             cr.setSaLead(null);
+        }
+        if (form.getQaId() != null) {
+            cr.setQa(resolveUser(form.getQaId()));
+        } else {
+            cr.setQa(null);
         }
     }
 

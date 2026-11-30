@@ -9,9 +9,12 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
 
+	Optional<User> findFirstByDisplayNameIgnoreCase(String displayName);
+	
     Optional<User> findByUsername(String username);
 
     List<User> findByActiveTrueOrderByDisplayNameAsc();
 
     List<User> findByRolesContainingAndActiveTrue(Role role);
+
 }

@@ -6,6 +6,8 @@ public enum TestCaseReviewStatus {
     PENDING_SA_LEAD("Pending SA Lead review"),
     PENDING_DDM("Pending DDM review"),
     PENDING_BUSINESS("Pending Business review"),
+    /** The reviewer rejected the testbook; the QA fixes it and the review is sent again. */
+    REJECTED("Testbook rejected"),
     CLOSED("Closed");
 
     private final String label;
@@ -24,7 +26,7 @@ public enum TestCaseReviewStatus {
             case PENDING_SA_LEAD -> TestCaseReviewStage.SA_LEAD;
             case PENDING_DDM -> TestCaseReviewStage.DDM;
             case PENDING_BUSINESS -> TestCaseReviewStage.BUSINESS;
-            case NOT_SUBMITTED, CLOSED -> null;
+            case NOT_SUBMITTED, REJECTED, CLOSED -> null;
         };
     }
 
@@ -34,7 +36,7 @@ public enum TestCaseReviewStatus {
             case PENDING_SA_LEAD -> PENDING_DDM;
             case PENDING_DDM -> PENDING_BUSINESS;
             case PENDING_BUSINESS -> CLOSED;
-            case NOT_SUBMITTED -> PENDING_QA_LEAD;
+            case NOT_SUBMITTED, REJECTED -> PENDING_QA_LEAD;
             case CLOSED -> CLOSED;
         };
     }

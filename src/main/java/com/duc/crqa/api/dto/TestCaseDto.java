@@ -25,6 +25,7 @@ public record TestCaseDto(
         String epicLink,
         String issueLink,
         TestCaseStatus status,
+        TestCaseStatus portalStatus,
         Long executedById,
         LocalDateTime executedAt) {
 
@@ -49,6 +50,7 @@ public record TestCaseDto(
                 testCase.getEpicLink(),
                 testCase.getIssueLink(),
                 testCase.getStatus(),
+                testCase.getPortalStatus(),
                 testCase.getExecutedBy(),
                 testCase.getExecutedAt());
     }

@@ -17,7 +17,7 @@
     <div class="card">
         <div class="card-body">
             <form th:action="@{/test-cases/{id}/edit(id=${testCase.id})}" th:object="${testCaseForm}" method="post"
-                  data-disable-on-submit>
+                  enctype="multipart/form-data" data-disable-on-submit>
                 <input type="hidden" th:field="*{crId}">
                 <div class="row g-3">
                     <div class="col-md-6">
@@ -80,6 +80,25 @@
                     <div class="col-12">
                         <label class="form-label" for="expectedResult">Expected Result</label>
                         <textarea class="form-control" id="expectedResult" rows="3" th:field="*{expectedResult}"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="document">
+                            <th:block th:text="${document != null} ? 'Replace artifact' : 'Artifact'">Document</th:block>
+                            <span class="text-muted">(.docx, optional)</span>
+                        </label>
+                        <div class="small mb-1" th:if="${document != null}">
+                            <i class="bi bi-file-earmark-word me-1"></i>Current:
+                            <a th:href="@{/test-cases/{id}/document(id=${testCase.id})}" th:text="${document.fileName}">doc.docx</a>
+                            <span class="text-muted" th:text="'· ' + ${document.sizeLabel()}"></span>
+                        </div>
+                        <input class="form-control" type="file" id="document" name="document"
+                               th:accept="${documentAccept}">
+                        <div class="form-check mt-1" th:if="${document != null}">
+                            <input class="form-check-input" type="checkbox" value="true" id="removeDocument"
+                                   name="removeDocument">
+                            <label class="form-check-label small" for="removeDocument">Remove the current artifact</label>
+                        </div>
+                        <div class="form-text">Up to 20 MB. A new file replaces the current one.</div>
                     </div>
                 </div>
                 <div class="mt-3 d-flex gap-2">

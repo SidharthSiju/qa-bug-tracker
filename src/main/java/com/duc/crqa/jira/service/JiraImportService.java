@@ -48,6 +48,7 @@ public class JiraImportService {
     public static final String CUSTOM_CM_SA = "customfield_10038";
     public static final String CUSTOM_PROJECT_MANAGER = "customfield_10034";
     public static final String CUSTOM_SOLUTION_ARCHITECT = "customfield_10033";
+    public static final String CUSTOM_QA_LEAD = "customfield_10144";
     public static final String CUSTOM_KICKOFF_DATE = "customfield_10159";
     /** DAC submit date. */
     public static final String CUSTOM_DAC_SUBMIT_DATE = "customfield_10146";
@@ -71,7 +72,10 @@ public class JiraImportService {
             CUSTOM_DAC_SUBMIT_DATE,
             CUSTOM_HLD_SUBMIT_DATE,
             CUSTOM_RFBT_DATE,
-            CUSTOM_DEVELOPER);
+            CUSTOM_DEVELOPER,
+            CUSTOM_QA_LEAD);
+    
+    
 
     private static final Map<String, String> CUSTOM_FIELD_LABELS;
 
@@ -87,6 +91,7 @@ public class JiraImportService {
         labels.put(CUSTOM_HLD_SUBMIT_DATE, "HLD Submit Date");
         labels.put(CUSTOM_MISSED_RFBT, "Missed RFBT");
         labels.put(CUSTOM_DEVELOPER, "Developer");
+        labels.put(CUSTOM_QA_LEAD, "QA Lead");
         CUSTOM_FIELD_LABELS = Collections.unmodifiableMap(labels);
     }
 
@@ -125,8 +130,8 @@ public class JiraImportService {
                 new FieldDoc(CUSTOM_MISSED_RFBT, CUSTOM_FIELD_LABELS.get(CUSTOM_MISSED_RFBT), "retrieved only"),
                 new FieldDoc(CUSTOM_DEVELOPER, CUSTOM_FIELD_LABELS.get(CUSTOM_DEVELOPER),
                         "review table: Developer column"),
-                new FieldDoc("(change request)", "QA Lead held in this application",
-                        "review table: QA column for change requests that already exist"));
+                new FieldDoc(CUSTOM_QA_LEAD, CUSTOM_FIELD_LABELS.get(CUSTOM_QA_LEAD),
+                        "review table: QA Lead"));
     }
 
     private final JiraClient jiraClient;
@@ -286,12 +291,14 @@ public class JiraImportService {
         String crName = firstNonBlank(issue.summary(), issue.key());
         String description = joinNonBlank(" : ", issue.customField(CUSTOM_CM_PM), issue.customField(CUSTOM_CM_SA));
         return new JiraCrMapping(
-                crNumber,
-                crName,
-                issue.key(),
-                description,
+                crNumber, crName, issue.key(), description,
                 parseDate(issue.customField(CUSTOM_DAC_SUBMIT_DATE)),
-                parseDate(issue.customField(CUSTOM_HLD_SUBMIT_DATE)));
+                parseDate(issue.customField(CUSTOM_HLD_SUBMIT_DATE)),
+                issue.priority(),
+                parseDate(issue.customField(CUSTOM_KICKOFF_DATE)),
+                issue.customField(CUSTOM_SOLUTION_ARCHITECT),
+                issue.customField(CUSTOM_QA_LEAD),
+                issue.customField(CUSTOM_DEVELOPER));
     }
 
     /**
@@ -336,7 +343,8 @@ public class JiraImportService {
                 displayDate(rfbt, rfbtRaw),
                 firstNonBlank(issue.customField(CUSTOM_DEVELOPER),
                         developmentOwner == null ? null : developmentOwner.displayLabel()),
-                qaLead == null ? null : qaLead.displayLabel(),
+                firstNonBlank(issue.customField(CUSTOM_QA_LEAD),
+                        qaLead == null ? null : qaLead.displayLabel()),
                 current.isPresent(),
                 attention);
     }

@@ -97,6 +97,14 @@
                         </select>
                     </div>
                     <div class="col-md-3">
+                        <label class="form-label" for="qaId">QA</label>
+                        <select class="form-select" id="qaId" th:field="*{qaId}">
+                            <option value="">Select QA</option>
+                            <option th:each="user : ${qaUsers}" th:value="${user.id}"
+                                    th:text="${user.displayLabel()}"></option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
                         <label class="form-label" for="plannedStartDate">Planned Start</label>
                         <input type="date" class="form-control" id="plannedStartDate" th:field="*{plannedStartDate}">
                     </div>

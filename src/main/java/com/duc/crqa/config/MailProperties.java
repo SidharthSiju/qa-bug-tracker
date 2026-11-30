@@ -38,8 +38,8 @@ public class MailProperties {
                         <aSubject>{{subjectDynamic}}</aSubject>
                         <message><![CDATA[{{htmlBodyDynamic}}
                         ]]></message>
-                        <emailAttachment></emailAttachment>
-                        <attachmentName></attachmentName>
+                        <emailAttachment>{{attachmentDynamic}}</emailAttachment>
+                        <attachmentName>{{attachmentNameDynamic}}</attachmentName>
                         <aCcEmailAddr/>
                         <aBccEmailAddr/>
                     </ema:emailWithAttachment>
@@ -61,6 +61,13 @@ public class MailProperties {
     private String username = "";
 
     private String password = "";
+
+    /**
+     * The application's address, linked from the "CR Issue Tracker" footer of every notification email (and shown as
+     * the address in the plain-text version). Set it with {@code app.mail.app-url} in application.yml (or
+     * {@code -Dapp.mail.app-url=...}); blank leaves the footer without a link.
+     */
+    private String appUrl = "";
 
     /** From address used on outgoing notification mail (also {@code {{fromMailFromConfiguration}}}). */
     private String fromAddress = "";

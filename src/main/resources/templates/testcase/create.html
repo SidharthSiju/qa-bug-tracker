@@ -48,7 +48,8 @@
 
     <div class="card">
         <div class="card-body">
-            <form th:action="@{/test-cases}" th:object="${testCaseForm}" method="post" data-disable-on-submit>
+            <form th:action="@{/test-cases}" th:object="${testCaseForm}" method="post" enctype="multipart/form-data"
+                  data-disable-on-submit>
                 <input type="hidden" th:field="*{crId}">
                 <div class="row g-3">
                     <div class="col-md-6">
@@ -111,6 +112,12 @@
                     <div class="col-12">
                         <label class="form-label" for="expectedResult">Expected Result</label>
                         <textarea class="form-control" id="expectedResult" rows="3" th:field="*{expectedResult}"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="document">Document <span class="text-muted">(.docx, optional)</span></label>
+                        <input class="form-control" type="file" id="document" name="document"
+                               th:accept="${documentAccept}">
+                        <div class="form-text">A Word document for this test case, up to 20 MB. It is stored with the test case.</div>
                     </div>
                 </div>
                 <div class="mt-3 d-flex gap-2">

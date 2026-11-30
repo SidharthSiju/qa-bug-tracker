@@ -15,8 +15,34 @@
                 <span class="badge badge-soft"
                       th:classappend="'status-' + ${#strings.toLowerCase(#strings.replace(cr.status.name(),'_','-'))}"
                       th:text="${cr.status}"></span>
+                <th:block th:if="${jiraEnabled}" th:with="jiraSync=${@jiraSyncService.stateFor(cr.id)}">
+                    <span class="badge bg-warning text-dark ms-1" th:if="${jiraSync != null and jiraSync.closedInJira}"
+                          th:title="'The JIRA story is ' + ${jiraSync.jiraStatus} + ' - close this change request if QA is finished'">
+                        <i class="bi bi-flag me-1"></i>Closed in JIRA
+                    </span>
+                    <div class="small text-muted mt-1" th:if="${jiraSync != null}">
+                        JIRA: <span th:text="${jiraSync.jiraStatus ?: '—'}"></span>
+                        · last synced
+                        <span th:text="${jiraSync.lastSyncedAt != null} ? ${#temporals.format(jiraSync.lastSyncedAt, 'dd MMM yyyy HH:mm')} : '—'"></span>
+                        <th:block th:if="${jiraSync.lastChangedAt != null}">
+                            · last changed
+                            <span th:text="${#temporals.format(jiraSync.lastChangedAt, 'dd MMM yyyy HH:mm')}"></span>
+                        </th:block>
+                        <div class="text-danger" th:if="${jiraSync.syncError != null}">
+                            <i class="bi bi-exclamation-triangle me-1"></i>Last sync problem:
+                            <span th:text="${jiraSync.syncError}"></span>
+                        </div>
+                    </div>
+                </th:block>
             </div>
             <div class="d-flex gap-2">
+                <form th:if="${canEditChangeRequests and jiraEnabled and @jiraSyncService.available and cr.storyNumber != null}"
+                      th:action="@{/change-requests/{id}/jira-sync(id=${cr.id})}" method="post">
+                    <button class="btn btn-outline-primary" type="submit"
+                            th:title="'Refresh this change request from JIRA story ' + ${cr.storyNumber}">
+                        <i class="bi bi-arrow-repeat me-1"></i>Refresh from JIRA
+                    </button>
+                </form>
                 <a class="btn btn-primary" th:if="${canEditChangeRequests}"
                    th:href="@{/change-requests/{id}/edit(id=${cr.id})}">
                     <i class="bi bi-pencil me-1"></i>Edit
@@ -47,81 +73,161 @@
 
     <div class="tab-content">
         <div class="tab-pane fade" th:classappend="${tab == 'overview'} ? 'show active'" id="overview">
-            <div class="card p-3 mb-3">
-                <div class="row g-3">
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Project</div>
-                        <div class="detail-value" th:text="${cr.project?.displayLabel()}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Environment</div>
-                        <div class="detail-value" th:text="${cr.environment}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Priority</div>
-                        <div class="detail-value" th:text="${cr.priority}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Complexity</div>
-                        <div class="detail-value" th:text="${cr.complexity}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Sprint Name</div>
-                        <div class="detail-value" th:text="${cr.sprintName}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Story Number</div>
-                        <div class="detail-value" th:text="${cr.storyNumber}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">SA Lead</div>
-                        <div class="detail-value" th:text="${cr.saLead?.displayLabel()}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Development Owner</div>
-                        <div class="detail-value" th:text="${cr.developmentOwner?.displayLabel()}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">QA Lead</div>
-                        <div class="detail-value" th:text="${cr.qaLead?.displayLabel()}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Planned Start</div>
-                        <div class="detail-value"
-                             th:text="${cr.plannedStartDate != null ? #temporals.format(cr.plannedStartDate, 'yyyy-MM-dd') : ''}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Planned End</div>
-                        <div class="detail-value"
-                             th:text="${cr.plannedEndDate != null ? #temporals.format(cr.plannedEndDate, 'yyyy-MM-dd') : ''}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Actual Start</div>
-                        <div class="detail-value"
-                             th:text="${cr.actualStartDate != null ? #temporals.format(cr.actualStartDate, 'yyyy-MM-dd') : ''}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">Actual End</div>
-                        <div class="detail-value"
-                             th:text="${cr.actualEndDate != null ? #temporals.format(cr.actualEndDate, 'yyyy-MM-dd') : ''}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">DAC Submit Date</div>
-                        <div class="detail-value"
-                             th:text="${cr.dacSubmitDate != null ? #temporals.format(cr.dacSubmitDate, 'yyyy-MM-dd') : ''}"></div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="detail-label">HLD Submit Date</div>
-                        <div class="detail-value"
-                             th:text="${cr.hldSubmitDate != null ? #temporals.format(cr.hldSubmitDate, 'yyyy-MM-dd') : ''}"></div>
-                    </div>
-                    <div class="col-12">
-                        <div class="detail-label">Description</div>
-                        <p class="mb-0" th:text="${cr.description}"></p>
-                    </div>
-                </div>
-            </div>
+			<!-- Replaces the single <div class="card p-3 mb-3"> ... </div> inside <div id="overview"> (old lines 3-80).
+			     Keep the surrounding <div class="tab-pane fade" ... id="overview"> wrapper as it is. -->
 
+			<div class="row g-3 mb-3">
+
+			    <!-- People -->
+			    <div class="col-lg-4">
+			        <div class="card h-100">
+			            <div class="card-body">
+			                <h6 class="text-uppercase text-muted small mb-3"><i class="bi bi-people me-1"></i>People</h6>
+								<div class="row g-2">
+					                <div class="col-6">
+					                    <div class="detail-label">SA Lead</div>
+					                    <div class="detail-value" th:text="${cr.saLead?.displayLabel() ?: '—'}"></div>
+					                </div>
+					                <div class="col-6">
+					                    <div class="detail-label">Development Owner</div>
+					                    <div class="detail-value" th:text="${cr.developmentOwner?.displayLabel() ?: '—'}"></div>
+					                </div>
+					                <div class="col-6">
+					                    <div class="detail-label">QA Lead</div>
+					                    <div class="detail-value" th:text="${cr.qaLead?.displayLabel() ?: '—'}"></div>
+					                </div>
+									<div class="col-6">
+									    <div class="detail-label">QA</div>
+									    <div class="detail-value" th:text="${cr.qa?.displayLabel() ?: '—'}"></div>
+									</div>
+								</div>
+			            </div>
+			        </div>
+			    </div>
+
+			    <!-- Links and references -->
+			    <div class="col-lg-4">
+			        <div class="card h-100">
+			            <div class="card-body">
+			                <h6 class="text-uppercase text-muted small mb-3"><i class="bi bi-link-45deg me-1"></i>Links &amp; references</h6>
+			                <div class="mb-3">
+			                    <div class="detail-label">Epic Number</div>
+			                    <div class="detail-value" th:with="epicUrl=${@jiraConfigService.browseUrl(cr.crNumber)}">
+			                        <a th:if="${epicUrl != null}" th:href="${epicUrl}" target="_blank" rel="noopener"
+			                           th:title="'Open ' + ${cr.crNumber} + ' in JIRA'"><span th:text="${cr.crNumber}"></span>
+			                            <i class="bi bi-box-arrow-up-right small ms-1"></i></a>
+			                        <span th:if="${epicUrl == null}" th:text="${cr.crNumber}"></span>
+			                    </div>
+			                </div>
+			                <div class="mb-3">
+			                    <div class="detail-label">Epic / CR Name</div>
+			                    <div class="detail-value" th:text="${cr.crName}"></div>
+			                </div>
+			                <div>
+			                    <div class="detail-label">Story Number</div>
+			                    <div class="detail-value" th:with="storyUrl=${@jiraConfigService.browseUrl(cr.storyNumber)}">
+			                        <a th:if="${storyUrl != null}" th:href="${storyUrl}" target="_blank" rel="noopener"
+			                           th:title="'Open ' + ${cr.storyNumber} + ' in JIRA'"><span th:text="${cr.storyNumber}"></span>
+			                            <i class="bi bi-box-arrow-up-right small ms-1"></i></a>
+			                        <span th:if="${storyUrl == null}" th:text="${cr.storyNumber ?: '—'}"></span>
+			                    </div>
+			                </div>
+			            </div>
+			        </div>
+			    </div>
+
+			    <!-- Classification -->
+			    <div class="col-lg-4">
+			        <div class="card h-100">
+			            <div class="card-body">
+			                <h6 class="text-uppercase text-muted small mb-3"><i class="bi bi-tags me-1"></i>Classification</h6>
+			                <div class="row g-3">
+			                    <div class="col-6">
+			                        <div class="detail-label">Project</div>
+			                        <div class="detail-value" th:text="${cr.project?.displayLabel() ?: '—'}"></div>
+			                    </div>
+			                    <div class="col-6">
+			                        <div class="detail-label">Environment</div>
+			                        <div class="detail-value" th:text="${cr.environment ?: '—'}"></div>
+			                    </div>
+			                    <div class="col-6">
+			                        <div class="detail-label">Priority</div>
+			                        <div class="detail-value">
+			                            <span class="badge" th:if="${cr.priority != null}" th:text="${cr.priority}"
+			                                  th:classappend="${cr.priority.name() == 'HIGH' ? 'text-bg-danger'
+			                                                   : (cr.priority.name() == 'MEDIUM' ? 'text-bg-warning' : 'text-bg-secondary')}"></span>
+			                            <span th:unless="${cr.priority != null}">—</span>
+			                        </div>
+			                    </div>
+			                    <div class="col-6">
+			                        <div class="detail-label">Complexity</div>
+			                        <div class="detail-value" th:text="${cr.complexity ?: '—'}"></div>
+			                    </div>
+			                    <div class="col-12">
+			                        <div class="detail-label">Sprint</div>
+			                        <div class="detail-value" th:text="${cr.sprintName ?: '—'}"></div>
+			                    </div>
+			                </div>
+			            </div>
+			        </div>
+			    </div>
+			</div>
+
+			<!-- Timeline -->
+			<div class="card mb-3">
+			    <div class="card-body">
+			        <h6 class="text-uppercase text-muted small mb-3"><i class="bi bi-calendar-event me-1"></i>Timeline</h6>
+			        <div class="row g-3">
+			            <div class="col-md-4">
+			                <div class="fw-semibold mb-2">Planned</div>
+			                <div class="row g-3">
+			                    <div class="col-6">
+			                        <div class="detail-label">Start</div>
+			                        <div class="detail-value"
+			                             th:text="${cr.plannedStartDate != null ? #temporals.format(cr.plannedStartDate, 'yyyy-MM-dd') : '—'}"></div>
+			                    </div>
+			                    <div class="col-6">
+			                        <div class="detail-label">End</div>
+			                        <div class="detail-value"
+			                             th:text="${cr.plannedEndDate != null ? #temporals.format(cr.plannedEndDate, 'yyyy-MM-dd') : '—'}"></div>
+			                    </div>
+			                </div>
+			            </div>
+			            <div class="col-md-4">
+			                <div class="fw-semibold mb-2">Actual</div>
+			                <div class="row g-3">
+			                    <div class="col-6">
+			                        <div class="detail-label">Start</div>
+			                        <div class="detail-value"
+			                             th:text="${cr.actualStartDate != null ? #temporals.format(cr.actualStartDate, 'yyyy-MM-dd') : '—'}"></div>
+			                    </div>
+			                    <div class="col-6">
+			                        <div class="detail-label">End</div>
+			                        <div class="detail-value"
+			                             th:text="${cr.actualEndDate != null ? #temporals.format(cr.actualEndDate, 'yyyy-MM-dd') : '—'}"></div>
+			                    </div>
+			                </div>
+			            </div>
+			            <div class="col-md-4">
+			                <div class="fw-semibold mb-2">Submissions</div>
+			                <div class="row g-3">
+			                    <div class="col-6">
+			                        <div class="detail-label">DAC Submit</div>
+			                        <div class="detail-value"
+			                             th:text="${cr.dacSubmitDate != null ? #temporals.format(cr.dacSubmitDate, 'yyyy-MM-dd') : '—'}"></div>
+			                    </div>
+			                    <div class="col-6">
+			                        <div class="detail-label">HLD Submit</div>
+			                        <div class="detail-value"
+			                             th:text="${cr.hldSubmitDate != null ? #temporals.format(cr.hldSubmitDate, 'yyyy-MM-dd') : '—'}"></div>
+			                    </div>
+			                </div>
+			            </div>
+			        </div>
+			    </div>
+			</div>
+
+			<!-- Description -->
             <div class="card p-3" th:if="${canEditChangeRequests}">
                 <h3 class="h6">Change Status</h3>
                 <form th:action="@{/change-requests/{id}/status(id=${cr.id})}" method="post" class="row g-2"
@@ -327,36 +433,120 @@
                     <div class="d-flex flex-wrap gap-2 align-items-end">
                         <form th:if="${canSendReview}"
                               th:action="@{/change-requests/{id}/test-case-review/send(id=${cr.id})}"
-                              method="post" class="d-flex gap-2 align-items-end">
+                              method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end">
                             <div>
                                 <label class="form-label mb-1" for="reviewGroup">Ready for review by</label>
-                                <select class="form-select form-select-sm" id="reviewGroup" name="reviewGroup"
-                                        th:disabled="${!hasTestCases}">
+                                <select class="form-select form-select-sm" id="reviewGroup" name="reviewGroup">
                                     <option th:each="stage : ${reviewStages}" th:value="${stage}"
                                             th:selected="${stage == selectedReviewStage}"
                                             th:text="${stage.label()}"></option>
                                 </select>
                             </div>
-                            <button class="btn btn-sm btn-primary" type="submit"
-                                    th:disabled="${!hasTestCases}"
-                                    th:title="${hasTestCases ? '' : 'Add at least one test case to start the review'}">Review</button>
+                            <div>
+                                <label class="form-label mb-1" for="testbook">
+                                    <th:block th:text="${currentTestbook != null} ? 'Replace testbook' : 'Testbook'">Testbook</th:block>
+                                    <span class="text-muted" th:if="${currentTestbook != null}">(optional)</span>
+                                    <span class="text-danger" th:if="${currentTestbook == null}" title="Required">*</span>
+                                </label>
+                                <input class="form-control form-control-sm" type="file" id="testbook" name="testbook"
+                                       th:accept="${testbookAccept}"
+                                       title="Excel testbook (.xlsx, .xlsm, .xls, up to 20 MB): replaces the stored one and is emailed to the reviewer">
+                            </div>
+                            <div class="form-check mb-1" th:if="${currentTestbook != null}">
+                                <input class="form-check-input" type="checkbox" value="true" id="attachCurrentTestbook"
+                                       name="attachCurrentTestbook" checked>
+                                <label class="form-check-label small" for="attachCurrentTestbook">
+                                    Attach current testbook
+                                    <strong th:text="${currentTestbook.fileName}">testbook.xlsx</strong>
+                                </label>
+                            </div>
+							<div class="w-100"></div>
+                            <button class="btn btn-primary btn-primary" type="submit">Send for review</button>
                         </form>
-                        <span class="text-muted small" th:if="${canSendReview and !hasTestCases}">
-                            Add at least one test case before sending for review.
-                        </span>
                         <form th:if="${canConfirmReview}"
                               th:action="@{/change-requests/{id}/test-case-review/confirm(id=${cr.id})}" method="post">
                             <button class="btn btn-sm btn-success" type="submit">
-                                Confirm
+                                <i class="bi bi-check-circle me-1"></i>Accept
                                 <span th:if="${cr.tcReviewStatus != null and cr.tcReviewStatus.stage() != null}"
                                       th:text="${cr.tcReviewStatus.stage().label()}"></span> review
                             </button>
                         </form>
+                        <button th:if="${canConfirmReview}" type="button" class="btn btn-sm btn-outline-danger"
+                                data-bs-toggle="modal" data-bs-target="#rejectTestbookModal">
+                            <i class="bi bi-x-circle me-1"></i>Reject testbook
+                        </button>
                         <form th:if="${canReopenReview}"
                               th:action="@{/change-requests/{id}/test-case-review/reopen(id=${cr.id})}" method="post">
                             <button class="btn btn-sm btn-outline-warning" type="submit">Reopen review</button>
                         </form>
                     </div>
+                    <!-- The CR's QA Lead with nothing to accept or reject (after accepting/rejecting, or before the QA sends) -->
+                    <div class="small text-muted mt-2" th:if="${isCrQaLead and !canConfirmReview and !canSendReview}">
+                        <i class="bi bi-check2-circle me-1"></i>No reviews pending. You will be emailed when the QA
+                        (<strong th:text="${cr.qa?.displayLabel() ?: 'not set'}"></strong>) sends the test cases for
+                        review.
+                    </div>
+                    <div class="small text-muted mt-2"
+                         th:if="${!isCrQaLead and !canSendReview and !canConfirmReview and !canReopenReview}">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Only the CR's QA (<strong th:text="${cr.qa?.displayLabel() ?: 'not set'}"></strong>) can
+                        attach a testbook and send it for review, and only its QA Lead
+                        (<strong th:text="${cr.qaLead?.displayLabel() ?: 'not set'}"></strong>) can accept or
+                        reject it.
+                    </div>
+                    <div class="mt-3 small" th:if="${currentTestbook != null}" th:with="tb=${currentTestbook}">
+                        <span class="detail-label"><i class="bi bi-file-earmark-excel me-1"></i>Current testbook:</span>
+                        <a th:href="@{/change-requests/{id}/testbooks/{tbId}(id=${cr.id}, tbId=${tb.id})}"
+                           th:text="${tb.fileName}">testbook.xlsx</a>
+                        <span class="text-muted">
+                            · <span th:text="${tb.sizeLabel()}"></span>
+                            <th:block th:if="${tb.reviewStage != null}">
+                                · last sent for <span th:text="${tb.reviewStage.label()}"></span> review
+                            </th:block>
+                            · uploaded by <span th:text="${tb.uploadedByName ?: 'unknown'}"></span>,
+                            <span th:text="${#temporals.format(tb.uploadedAt, 'dd MMM yyyy HH:mm')}"></span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Reject testbook: the reviewer's message is emailed to the CR's QA with the testbook attached -->
+            <div class="modal fade" id="rejectTestbookModal" tabindex="-1" aria-labelledby="rejectTestbookTitle"
+                 aria-hidden="true" th:if="${canConfirmReview}">
+                <div class="modal-dialog">
+                    <form class="modal-content" method="post"
+                          th:action="@{/change-requests/{id}/test-case-review/reject(id=${cr.id})}">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="rejectTestbookTitle">Reject testbook</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="small mb-2">
+                                <th:block th:if="${cr.qa != null}">
+                                    Your message is emailed to the QA,
+                                    <strong th:text="${cr.qa.displayLabel()}"></strong><th:block
+                                        th:if="${currentTestbook != null}">, with
+                                    <strong th:text="${currentTestbook.fileName}"></strong> attached</th:block>.
+                                </th:block>
+                                <th:block th:if="${cr.qa == null}">
+                                    <span class="text-warning"><i class="bi bi-exclamation-triangle me-1"></i>No QA is
+                                    set on this change request</span>, so the message goes to whoever uploaded the
+                                    testbook (if known).
+                                </th:block>
+                                The review is marked <em>Testbook rejected</em> and can be sent again.
+                            </p>
+                            <label class="form-label" for="rejectionMessage">Message to the QA</label>
+                            <textarea class="form-control" id="rejectionMessage" name="rejectionMessage" rows="5"
+                                      required th:maxlength="${rejectionMessageMax}"
+                                      placeholder="What needs to change in the testbook?"></textarea>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger">
+                                <i class="bi bi-send me-1"></i>Reject and email QA
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
             <div class="card mb-3">
@@ -421,8 +611,8 @@
                                     data-page-param="casePage">Title</th>
                                 <th data-sort="cycle.cycleNumber" data-sort-param="caseSort" data-dir-param="caseDir"
                                     data-page-param="casePage">Cycle</th>
-                                <th data-sort="status" data-sort-param="caseSort" data-dir-param="caseDir"
-                                    data-page-param="casePage">Status</th>
+                                <th data-sort="portalStatus" data-sort-param="caseSort" data-dir-param="caseDir"
+                                    data-page-param="casePage">Portal Status</th>
                                 <th data-sort="executedBy" data-sort-param="caseSort" data-dir-param="caseDir"
                                     data-page-param="casePage">Executed By</th>
                                 <th></th>
@@ -436,7 +626,7 @@
                                 <td th:text="${testCase.testCaseNumber}"></td>
                                 <td th:text="${testCase.title}"></td>
                                 <td th:text="${testCase.cycle != null ? testCase.cycle.displayLabel() : ''}"></td>
-                                <td th:text="${testCase.status}"></td>
+                                <td th:text="${testCase.portalStatus}"></td>
                                 <td th:text="${testCase.executedBy != null ? userMap[testCase.executedBy]?.displayLabel() : ''}"></td>
                                 <td class="text-end">
                                     <a class="btn btn-sm btn-outline-secondary" th:href="@{/test-cases/{id}(id=${testCase.id})}">

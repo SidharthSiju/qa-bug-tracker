@@ -13,6 +13,14 @@ public interface EmailNotifier {
     void send(String to, String subject, String body);
 
     /**
+     * Queues a notification email with a file attached, under the same rules as {@link #send(String, String, String)}.
+     * A {@code null} attachment sends a plain email.
+     */
+    default void send(String to, String subject, String body, EmailAttachment attachment) {
+        send(to, subject, body);
+    }
+
+    /**
      * Sends immediately and reports failures to the caller, so an administrator can see exactly what the relay said
      * (used by the "Send test email" action on the Email settings screen).
      *

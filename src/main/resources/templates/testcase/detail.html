@@ -18,7 +18,7 @@
             </div>
         </div>
         <div class="d-flex gap-2">
-            <a class="btn btn-outline-danger" th:if="${canEditBugs and testCase.status.name() == 'FAIL'}"
+            <a class="btn btn-outline-danger" th:if="${canEditBugs and testCase.portalStatus?.name() == 'FAIL'}"
                th:href="@{/bugs/new(crId=${testCase.cr.id}, testCaseId=${testCase.id})}">
                 <i class="bi bi-bug me-1"></i>Raise Bug
             </a>
@@ -31,8 +31,24 @@
     <div class="card p-3 mb-3">
         <div class="row g-3">
             <div class="col-md-6">
+                <div class="detail-label">Portal Status</div>
+                <div class="detail-value" th:text="${testCase.portalStatus}"></div>
+            </div>
+            <div class="col-md-6">
                 <div class="detail-label">Status</div>
-                <div class="detail-value" th:text="${testCase.status}"></div>
+                <div class="detail-value" th:text="${testCase.status ?: '—'}"></div>
+            </div>
+            <div class="col-md-6">
+                <div class="detail-label">Artifact</div>
+                <div class="detail-value">
+                    <th:block th:if="${document != null}">
+                        <i class="bi bi-file-earmark-word me-1"></i>
+                        <a th:href="@{/test-cases/{id}/document(id=${testCase.id})}" th:text="${document.fileName}">doc.docx</a>
+                        <span class="text-muted small"
+                              th:text="'· ' + ${document.sizeLabel()} + ' · ' + ${document.uploadedByName ?: 'unknown'} + ', ' + ${#temporals.format(document.uploadedAt, 'dd MMM yyyy HH:mm')}"></span>
+                    </th:block>
+                    <span th:if="${document == null}">—</span>
+                </div>
             </div>
             <div class="col-md-6">
                 <div class="detail-label">Executed By</div>

@@ -38,6 +38,8 @@ public class CrForm {
 
     private Long qaLeadId;
 
+    private Long qaId;
+
     private Long saLeadId;
 
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
