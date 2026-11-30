@@ -83,6 +83,14 @@ public class TestCase extends IdEntity {
     @Column(name = "issue_link", length = 100)
     private String issueLink;
 
+    /** The testbook's "Type" column, e.g. Positive / Negative. */
+    @Column(name = "test_type", length = 50)
+    private String testType;
+
+    /** The testbook's "Status Comments" column. */
+    @Column(name = "status_comments", length = 4000)
+    private String statusComments;
+
     /**
      * Kept empty: the application no longer reads or writes it (the execution status is {@link #portalStatus}).
      * Reserved for a status coming from elsewhere.

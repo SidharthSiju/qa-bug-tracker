@@ -12,6 +12,7 @@ import com.duc.crqa.testcase.entity.TestCase;
 import com.duc.crqa.testcase.entity.TestCaseDocument;
 import com.duc.crqa.testcase.service.TestCaseBulkUploadService;
 import com.duc.crqa.testcase.service.TestCaseDocumentService;
+import com.duc.crqa.testcase.service.TestbookTestCaseImportService;
 import java.nio.charset.StandardCharsets;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -58,19 +59,22 @@ public class TestCaseController {
     private final ChangeRequestService changeRequestService;
     private final UiSettingsService uiSettingsService;
     private final TestCaseDocumentService documentService;
+    private final TestbookTestCaseImportService testbookImportService;
 
     public TestCaseController(TestCaseService testCaseService,
                               TestCaseBulkUploadService testCaseBulkUploadService,
                               TestCycleService testCycleService,
                               ChangeRequestService changeRequestService,
                               UiSettingsService uiSettingsService,
-                              TestCaseDocumentService documentService) {
+                              TestCaseDocumentService documentService,
+                              TestbookTestCaseImportService testbookImportService) {
         this.testCaseService = testCaseService;
         this.testCaseBulkUploadService = testCaseBulkUploadService;
         this.testCycleService = testCycleService;
         this.changeRequestService = changeRequestService;
         this.uiSettingsService = uiSettingsService;
         this.documentService = documentService;
+        this.testbookImportService = testbookImportService;
     }
 
     @GetMapping
@@ -90,7 +94,24 @@ public class TestCaseController {
         if (criteria.getCrId() != null) {
             model.addAttribute("cr", changeRequestService.getById(criteria.getCrId()));
         }
+        model.addAttribute("testbookCrs", testbookImportService.eligibleChangeRequests());
         return "testcase/list";
+    }
+
+    /**
+     * "Create from testbook": replaces the selected change request's test cases with the "Test Scenarios 1" sheet of
+     * its testbook, once the CR's QA Lead has accepted it. A problem is reported as an error and changes nothing.
+     */
+    @PostMapping("/from-testbook")
+    @PreAuthorize(CASE_EDIT)
+    public String createFromTestbook(@RequestParam Long crId,
+                                     @RequestParam(defaultValue = "list") String returnTo,
+                                     RedirectAttributes redirectAttributes) {
+        TestbookTestCaseImportService.Result result = testbookImportService.createFromTestbook(crId);
+        redirectAttributes.addFlashAttribute("success", result.summary());
+        return "cr".equals(returnTo)
+                ? "redirect:/change-requests/" + crId + "?tab=cases"
+                : "redirect:/test-cases?crId=" + crId;
     }
 
     @GetMapping("/upload")
@@ -319,6 +340,8 @@ public class TestCaseController {
         form.setLabels(testCase.getLabels());
         form.setIssueType(testCase.getIssueType());
         form.setIssueLink(testCase.getIssueLink());
+        form.setTestType(testCase.getTestType());
+        form.setStatusComments(testCase.getStatusComments());
         return form;
     }
 

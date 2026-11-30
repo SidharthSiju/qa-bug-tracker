@@ -30,6 +30,12 @@ public interface BugRepository extends JpaRepository<Bug, Long>, JpaSpecificatio
 
     long countByBugNumberStartingWith(String prefix);
 
+    /** Every bug number with the prefix (for the next free number). */
+    @Query("select b.bugNumber from Bug b where b.bugNumber like concat(:prefix, '%')")
+    List<String> findNumbersStartingWith(@Param("prefix") String prefix);
+
+    boolean existsByBugNumber(String bugNumber);
+
     List<Bug> findByStatusNotIn(List<BugStatus> statuses);
 
     List<Bug> findByCrIdOrderByIdDesc(Long crId);

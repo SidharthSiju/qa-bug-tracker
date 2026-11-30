@@ -227,6 +227,7 @@ public class BugController {
     public String update(@PathVariable Long id,
                          @Valid @ModelAttribute("bugForm") BugForm form,
                          BindingResult bindingResult,
+                         @RequestParam(value = "files", required = false) List<MultipartFile> files,
                          Model model,
                          RedirectAttributes redirectAttributes) {
         if (bindingResult.hasErrors()) {
@@ -234,7 +235,7 @@ public class BugController {
             addFormOptions(model, form.getCrId());
             return "bug/edit";
         }
-        bugService.update(id, form);
+        bugService.update(id, form, files);
         redirectAttributes.addFlashAttribute("success", "Bug updated");
         return "redirect:/bugs/" + id;
     }

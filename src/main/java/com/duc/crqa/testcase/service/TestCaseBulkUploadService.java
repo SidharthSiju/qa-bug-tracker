@@ -84,6 +84,8 @@ public class TestCaseBulkUploadService {
         form.setLabels(CsvUtil.value(record, "labels", "Labels"));
         form.setIssueType(CsvUtil.value(record, "issueType", "Issue Type"));
         form.setIssueLink(CsvUtil.value(record, "issueLink", "Issue Link"));
+        form.setTestType(CsvUtil.value(record, "testType", "Type"));
+        form.setStatusComments(CsvUtil.value(record, "statusComments", "Status Comments"));
 
         String cycleNumber = CsvUtil.value(record, "cycleNumber");
         if (cycleNumber != null) {

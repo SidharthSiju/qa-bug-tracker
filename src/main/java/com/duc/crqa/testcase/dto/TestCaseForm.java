@@ -35,4 +35,11 @@ public class TestCaseForm {
     private String issueType;
 
     private String issueLink;
+
+    /** Positive / Negative ... (the testbook's "Type" column). */
+    @jakarta.validation.constraints.Size(max = 50, message = "Type can be at most 50 characters")
+    private String testType;
+
+    @jakarta.validation.constraints.Size(max = 4000, message = "Status Comments can be at most 4000 characters")
+    private String statusComments;
 }

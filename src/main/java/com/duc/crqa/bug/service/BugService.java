@@ -212,8 +212,15 @@ public class BugService {
         return currentUserService.currentUser();
     }
 
+    /** Updates the bug without adding attachments (used by the REST API). */
     @Transactional
     public Bug update(Long id, BugForm form) {
+        return update(id, form, null);
+    }
+
+    /** Updates the bug and stores any attachments chosen on the edit screen. */
+    @Transactional
+    public Bug update(Long id, BugForm form, List<MultipartFile> attachments) {
         Bug bug = getById(id);
         if (!bug.getVersion().equals(form.getVersion())) {
             throw new ConcurrencyException(
@@ -223,6 +230,13 @@ public class BugService {
         applyForm(bug, form);
         Bug saved = bugRepository.save(bug);
         auditService.record("BUG_UPDATED", "BUG", saved.getId(), oldValue, summarize(saved));
+        if (attachments != null) {
+            for (MultipartFile file : attachments) {
+                if (!file.isEmpty()) {
+                    attachmentStorageService.store(file, saved, currentUserService.currentUserId());
+                }
+            }
+        }
         return saved;
     }
 

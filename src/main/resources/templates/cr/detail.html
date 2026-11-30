@@ -161,7 +161,12 @@
 			                    </div>
 			                    <div class="col-6">
 			                        <div class="detail-label">Complexity</div>
-			                        <div class="detail-value" th:text="${cr.complexity ?: '—'}"></div>
+									<div class="detail-value">
+									    <span class="badge" th:if="${cr.priority != null}" th:text="${cr.priority}"
+									          th:classappend="${cr.priority.name() == 'HIGH' ? 'text-bg-danger'
+									                           : (cr.priority.name() == 'MEDIUM' ? 'text-bg-warning' : 'text-bg-secondary')}"></span>
+									    <span th:unless="${cr.priority != null}">—</span>
+									</div>
 			                    </div>
 			                    <div class="col-12">
 			                        <div class="detail-label">Sprint</div>
@@ -475,6 +480,16 @@
                                 data-bs-toggle="modal" data-bs-target="#rejectTestbookModal">
                             <i class="bi bi-x-circle me-1"></i>Reject testbook
                         </button>
+                        <form th:if="${testbookAccepted and canEditTestCases}"
+                              th:action="@{/test-cases/from-testbook}" method="post"
+                              th:data-confirm="'Replace ALL test cases of ' + ${cr.crNumber} + ' with the Test Scenarios 1 sheet of ' + ${currentTestbook.fileName} + '? The existing test cases and their execution results are archived and removed; linked bugs are kept but unlinked.'">
+                            <input type="hidden" name="crId" th:value="${cr.id}">
+                            <input type="hidden" name="returnTo" value="cr">
+                            <button class="btn btn-sm btn-outline-primary" type="submit"
+                                    title="Create test cases from the Test Scenarios 1 sheet of the accepted testbook">
+                                <i class="bi bi-file-earmark-excel me-1"></i>Create test cases from testbook
+                            </button>
+                        </form>
                         <form th:if="${canReopenReview}"
                               th:action="@{/change-requests/{id}/test-case-review/reopen(id=${cr.id})}" method="post">
                             <button class="btn btn-sm btn-outline-warning" type="submit">Reopen review</button>

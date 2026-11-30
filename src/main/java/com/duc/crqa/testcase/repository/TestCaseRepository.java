@@ -21,6 +21,12 @@ public interface TestCaseRepository extends JpaRepository<TestCase, Long>, JpaSp
 
     long countByTestCaseNumberStartingWith(String prefix);
 
+    /** Every test case number with the prefix (for the next free number). */
+    @Query("select t.testCaseNumber from TestCase t where t.testCaseNumber like concat(:prefix, '%')")
+    List<String> findNumbersStartingWith(@Param("prefix") String prefix);
+
+    boolean existsByTestCaseNumber(String testCaseNumber);
+
     @Query("select t.portalStatus, count(t) from TestCase t where t.cr.id = :crId group by t.portalStatus")
     List<Object[]> countGroupByStatusForCr(@Param("crId") Long crId);
 

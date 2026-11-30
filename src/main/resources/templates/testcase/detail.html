@@ -63,6 +63,10 @@
                 <div class="detail-label">Issue Type</div>
                 <div class="detail-value" th:text="${testCase.issueType}"></div>
             </div>
+            <div class="col-6 col-md-3">
+                <div class="detail-label">Type</div>
+                <div class="detail-value" th:text="${testCase.testType ?: '—'}"></div>
+            </div>
             <div class="col-12">
                 <div class="detail-label">Labels</div>
                 <div class="detail-value" th:text="${testCase.labels}"></div>
@@ -98,6 +102,10 @@
             <div class="col-6 col-md-4">
                 <div class="detail-label">Issue Link</div>
                 <div class="detail-value" th:text="${testCase.issueLink}"></div>
+            </div>
+            <div class="col-12">
+                <div class="detail-label">Status Comments</div>
+                <p class="mb-0" style="white-space: pre-line" th:text="${testCase.statusComments ?: '—'}"></p>
             </div>
         </div>
     </div>

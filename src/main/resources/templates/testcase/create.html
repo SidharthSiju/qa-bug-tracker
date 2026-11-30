@@ -97,6 +97,16 @@
                         <input type="text" class="form-control" id="issueLink" th:field="*{issueLink}"
                                maxlength="100">
                     </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="testType">Type</label>
+                        <input type="text" class="form-control" id="testType" th:field="*{testType}"
+                               maxlength="50" placeholder="e.g. Positive, Negative">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="statusComments">Status Comments</label>
+                        <textarea class="form-control" id="statusComments" rows="2" th:field="*{statusComments}"
+                                  maxlength="4000"></textarea>
+                    </div>
                     <div class="col-12">
                         <label class="form-label" for="description">Description</label>
                         <textarea class="form-control" id="description" rows="3" th:field="*{description}"></textarea>

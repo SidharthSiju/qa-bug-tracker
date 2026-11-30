@@ -20,6 +20,10 @@ public interface CrTestbookRepository extends JpaRepository<CrTestbook, Long> {
 
     boolean existsByCrId(Long crId);
 
+    /** The change requests that have a stored testbook. */
+    @Query("select t.crId from CrTestbook t")
+    List<Long> findAllCrIds();
+
     /** The change request's current testbook, with its file. */
     Optional<CrTestbook> findFirstByCrIdOrderByUploadedAtDescIdDesc(Long crId);
 

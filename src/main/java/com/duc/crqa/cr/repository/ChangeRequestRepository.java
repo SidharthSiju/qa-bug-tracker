@@ -29,6 +29,12 @@ public interface ChangeRequestRepository extends JpaRepository<ChangeRequest, Lo
 
     long countByCrNumberStartingWith(String prefix);
 
+    /** Every CR number with the prefix (for the next free number). */
+    @Query("select c.crNumber from ChangeRequest c where c.crNumber like concat(:prefix, '%')")
+    List<String> findNumbersStartingWith(@org.springframework.data.repository.query.Param("prefix") String prefix);
+
+    boolean existsByCrNumber(String crNumber);
+
     List<ChangeRequest> findAllByOrderByCreatedAtDesc();
 
     Page<ChangeRequest> findByStatusInOrderByCreatedAtDesc(List<CrStatus> statuses, Pageable pageable);

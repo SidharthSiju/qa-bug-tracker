@@ -37,6 +37,7 @@ public class TestCaseService {
     private final AuditService auditService;
     private final ArchiveService archiveService;
     private final TestCaseActivityRepository testCaseActivityRepository;
+    private final TestCaseAutoBugService autoBugService;
 
     public TestCaseService(TestCaseRepository testCaseRepository,
                            TestCycleRepository testCycleRepository,
@@ -45,7 +46,8 @@ public class TestCaseService {
                            CurrentUserService currentUserService,
                            AuditService auditService,
                            ArchiveService archiveService,
-                           TestCaseActivityRepository testCaseActivityRepository) {
+                           TestCaseActivityRepository testCaseActivityRepository,
+                           TestCaseAutoBugService autoBugService) {
         this.testCaseRepository = testCaseRepository;
         this.testCycleRepository = testCycleRepository;
         this.changeRequestRepository = changeRequestRepository;
@@ -54,17 +56,28 @@ public class TestCaseService {
         this.auditService = auditService;
         this.archiveService = archiveService;
         this.testCaseActivityRepository = testCaseActivityRepository;
+        this.autoBugService = autoBugService;
     }
 
     @Transactional
     public TestCase create(TestCaseForm form) {
+        return create(form, TestCaseStatus.NOT_EXECUTED);
+    }
+
+    /**
+     * Creates a test case with the given portal status instead of Not executed — used when the status comes from a
+     * testbook's "Portal Status" column. Executed by / at stay empty: the result was recorded in the testbook, not
+     * executed in this portal.
+     */
+    @Transactional
+    public TestCase create(TestCaseForm form, TestCaseStatus initialPortalStatus) {
         ChangeRequest cr = changeRequestRepository.findById(form.getCrId())
                 .orElseThrow(() -> new ResourceNotFoundException("Change request not found: " + form.getCrId()));
 
         TestCase testCase = new TestCase();
         testCase.setTestCaseNumber(numberGeneratorService.nextTestCaseNumber());
         testCase.setCr(cr);
-        testCase.setPortalStatus(TestCaseStatus.NOT_EXECUTED);
+        testCase.setPortalStatus(initialPortalStatus == null ? TestCaseStatus.NOT_EXECUTED : initialPortalStatus);
         applyForm(testCase, form);
 
         TestCase saved = testCaseRepository.save(testCase);
@@ -92,6 +105,8 @@ public class TestCaseService {
         testCase.setLabels(form.getLabels());
         testCase.setIssueType(form.getIssueType());
         testCase.setIssueLink(form.getIssueLink());
+        testCase.setTestType(form.getTestType());
+        testCase.setStatusComments(form.getStatusComments());
 
         ChangeRequest cr = testCase.getCr();
         testCase.setStoryLink(cr == null ? null : cr.getStoryNumber());
@@ -214,6 +229,14 @@ public class TestCaseService {
         addActivity(saved, "EXECUTED", old, status, actualResult);
         auditService.record("TEST_CASE_EXECUTED", "TEST_CASE", saved.getId(),
                 old == null ? null : old.name(), status.name());
+        if (status == TestCaseStatus.PASS) {
+            // The bug created automatically when the test case was created as FAIL goes away once it passes.
+            int removed = autoBugService.removeForTestCases(List.of(saved.getId()));
+            if (removed > 0) {
+                addActivity(saved, "AUTO_BUG_REMOVED", status, status,
+                        removed + " automatically created bug(s) removed because the test case passed");
+            }
+        }
         return saved;
     }
 

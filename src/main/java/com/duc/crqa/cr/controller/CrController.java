@@ -256,7 +256,10 @@ public class CrController {
         model.addAttribute("canConfirmReview", testCaseReviewService.canConfirm(cr));
         model.addAttribute("canReopenReview", testCaseReviewService.canReopen(cr));
         model.addAttribute("isCrQaLead", testCaseReviewService.isAssignedQaLead(cr));
-        model.addAttribute("currentTestbook", testCaseReviewService.currentTestbook(cr.getId()));
+        var currentTestbook = testCaseReviewService.currentTestbook(cr.getId());
+        model.addAttribute("currentTestbook", currentTestbook);
+        model.addAttribute("testbookAccepted", currentTestbook != null && cr.getTcReviewStatus() != null
+                && com.duc.crqa.testcase.service.TestbookTestCaseImportService.ACCEPTED.contains(cr.getTcReviewStatus()));
         model.addAttribute("testbookAccept", TestCaseReviewService.TESTBOOK_ACCEPT);
         model.addAttribute("rejectionMessageMax", TestCaseReviewService.REJECTION_MESSAGE_MAX);
 
