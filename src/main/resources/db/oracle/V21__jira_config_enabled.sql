@@ -1,0 +1,1 @@
+ALTER TABLE IT_jira_config ADD (enabled NUMBER(1) DEFAULT 1 NOT NULL);

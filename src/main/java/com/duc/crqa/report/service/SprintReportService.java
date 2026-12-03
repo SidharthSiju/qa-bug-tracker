@@ -11,10 +11,10 @@ import com.duc.crqa.common.enums.TestCaseStatus;
 import com.duc.crqa.cr.entity.ChangeRequest;
 import com.duc.crqa.cr.repository.ChangeRequestRepository;
 import com.duc.crqa.common.util.InMemorySort;
+import com.duc.crqa.jira.entity.JiraCrSyncState;
+import com.duc.crqa.jira.repository.JiraCrSyncStateRepository;
 import com.duc.crqa.report.dto.SprintSearchCriteria;
 import com.duc.crqa.testcase.repository.TestCaseRepository;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -34,19 +34,22 @@ public class SprintReportService {
     private static final List<BugStatus> CLOSED_STATUSES = List.of(BugStatus.CLOSED, BugStatus.REJECTED);
     private static final List<Severity> CRITICAL_SEVERITIES = List.of(Severity.BLOCKER, Severity.CRITICAL);
     private static final List<String> ESCAPED_ENVIRONMENTS = List.of("UAT", "PROD");
-    private static final String STANDALONE_PREFIX = "standalone - ";
-    private static final DateTimeFormatter MONTH_FORMAT = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
+    /** Dashboard row that collects every change request and bug that has no sprint. */
+    private static final String NO_SPRINT = "No Sprints";
 
     private final ChangeRequestRepository changeRequestRepository;
     private final BugRepository bugRepository;
     private final TestCaseRepository testCaseRepository;
+    private final JiraCrSyncStateRepository syncStateRepository;
 
     public SprintReportService(ChangeRequestRepository changeRequestRepository,
                                BugRepository bugRepository,
-                               TestCaseRepository testCaseRepository) {
+                               TestCaseRepository testCaseRepository,
+                               JiraCrSyncStateRepository syncStateRepository) {
         this.changeRequestRepository = changeRequestRepository;
         this.bugRepository = bugRepository;
         this.testCaseRepository = testCaseRepository;
+        this.syncStateRepository = syncStateRepository;
     }
 
     @Transactional(readOnly = true)
@@ -108,7 +111,9 @@ public class SprintReportService {
                     passed, failed, blocked, passRate, totalBugs, openBugs, criticalBugs, escapedDefects));
         }
 
-        rows.sort(Comparator.comparing(SprintRow::sprint, String.CASE_INSENSITIVE_ORDER));
+        // Real sprints alphabetically, the "No Sprints" row last.
+        rows.sort(Comparator.comparing((SprintRow row) -> NO_SPRINT.equals(row.sprint()))
+                .thenComparing(SprintRow::sprint, String.CASE_INSENSITIVE_ORDER));
         return rows;
     }
 
@@ -159,6 +164,10 @@ public class SprintReportService {
                 .sorted(Comparator.comparing(ChangeRequest::getCrNumber, Comparator.nullsLast(String::compareTo)))
                 .toList();
         Map<Long, Map<TestCaseStatus, Long>> testCounts = testCountsByCr();
+        Map<Long, String> storyStatuses = new LinkedHashMap<>();
+        for (JiraCrSyncState state : syncStateRepository.findByCrIdIn(crs.stream().map(ChangeRequest::getId).toList())) {
+            storyStatuses.put(state.getCrId(), state.getJiraStatus());
+        }
         List<SprintCrRow> rows = new ArrayList<>();
         for (ChangeRequest cr : crs) {
             Map<TestCaseStatus, Long> counts = testCounts.getOrDefault(cr.getId(), Map.of());
@@ -179,10 +188,12 @@ public class SprintReportService {
 
             rows.add(new SprintCrRow(
                     cr.getId(),
+                    cr.getStoryNumber(),
                     cr.getCrNumber(),
                     cr.getCrName(),
                     cr.getProject() == null ? "" : cr.getProject().getProjectCode(),
                     cr.getStatus(),
+                    storyStatuses.get(cr.getId()),
                     cr.getPriority(),
                     cr.getComplexity(),
                     totalTestCases,
@@ -214,25 +225,19 @@ public class SprintReportService {
         return result;
     }
 
-    // Items with no sprint name are "standalone" and grouped by month (CR: planned end date, bug: reported date).
+    // Items with no sprint name are all grouped into a single "No Sprints" row.
     private String groupKeyForCr(ChangeRequest cr) {
         if (cr.getSprintName() != null && !cr.getSprintName().isBlank()) {
             return cr.getSprintName().trim();
         }
-        LocalDateTime date = cr.getPlannedEndDate() != null ? cr.getPlannedEndDate() : cr.getCreatedAt();
-        return standaloneKey(date);
+        return NO_SPRINT;
     }
 
     private String groupKeyForBug(Bug bug) {
         if (bug.getSprint() != null && !bug.getSprint().isBlank()) {
             return bug.getSprint().trim();
         }
-        LocalDateTime date = bug.getReportedAt() != null ? bug.getReportedAt() : bug.getCreatedAt();
-        return standaloneKey(date);
-    }
-
-    private String standaloneKey(LocalDateTime date) {
-        return STANDALONE_PREFIX + (date == null ? "Unknown" : MONTH_FORMAT.format(date));
+        return NO_SPRINT;
     }
 
     private double round(double value) {
@@ -268,10 +273,12 @@ public class SprintReportService {
 
     public record SprintCrRow(
             Long id,
+            String storyNumber,
             String crNumber,
             String crName,
             String project,
             CrStatus status,
+            String jiraStatus,
             CrPriority priority,
             Complexity complexity,
             long totalTestCases,

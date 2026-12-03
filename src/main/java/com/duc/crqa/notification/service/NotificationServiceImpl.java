@@ -124,7 +124,7 @@ public class NotificationServiceImpl implements NotificationService {
     @Transactional
     public void notifyCrReadyForQa(ChangeRequest cr) {
         if (cr.getQaLead() != null) {
-            create(cr.getQaLead(), "CR_READY_FOR_QA", "CR ready for QA: " + cr.getCrNumber(),
+            createInAppOnly(cr.getQaLead(), "CR_READY_FOR_QA", "CR ready for QA: " + cr.getCrNumber(),
                     cr.getCrName(), "CR", cr.getId());
         }
     }
@@ -133,12 +133,12 @@ public class NotificationServiceImpl implements NotificationService {
     @Transactional
     public void notifyCrCompleted(ChangeRequest cr) {
         if (cr.getQaLead() != null) {
-            create(cr.getQaLead(), "CR_COMPLETED", "CR completed: " + cr.getCrNumber(),
+            createInAppOnly(cr.getQaLead(), "CR_COMPLETED", "CR completed: " + cr.getCrNumber(),
                     cr.getCrName(), "CR", cr.getId());
         }
         if (cr.getCreatedBy() != null) {
             userRepository.findById(cr.getCreatedBy()).ifPresent(createdBy ->
-                    create(createdBy, "CR_COMPLETED", "CR completed: " + cr.getCrNumber(),
+                    createInAppOnly(createdBy, "CR_COMPLETED", "CR completed: " + cr.getCrNumber(),
                             cr.getCrName(), "CR", cr.getId()));
         }
     }
@@ -149,10 +149,10 @@ public class NotificationServiceImpl implements NotificationService {
         String subject = "Change request updated from JIRA: " + cr.getCrNumber();
         String message = "The JIRA import refreshed this change request (" + cr.getCrName() + ").";
         if (cr.getQaLead() != null) {
-            create(cr.getQaLead(), "CR_UPDATED_FROM_JIRA", subject, message, "CR", cr.getId());
+            createInAppOnly(cr.getQaLead(), "CR_UPDATED_FROM_JIRA", subject, message, "CR", cr.getId());
         }
         if (cr.getSaLead() != null) {
-            create(cr.getSaLead(), "CR_UPDATED_FROM_JIRA", subject, message, "CR", cr.getId());
+            createInAppOnly(cr.getSaLead(), "CR_UPDATED_FROM_JIRA", subject, message, "CR", cr.getId());
         }
     }
 
@@ -177,11 +177,11 @@ public class NotificationServiceImpl implements NotificationService {
 
     private void notifyCrLeads(ChangeRequest cr, String type, String subject, String message) {
         if (cr.getQaLead() != null) {
-            create(cr.getQaLead(), type, subject, message, "CR", cr.getId());
+            createInAppOnly(cr.getQaLead(), type, subject, message, "CR", cr.getId());
         }
         if (cr.getSaLead() != null && (cr.getQaLead() == null
                 || !cr.getSaLead().getId().equals(cr.getQaLead().getId()))) {
-            create(cr.getSaLead(), type, subject, message, "CR", cr.getId());
+            createInAppOnly(cr.getSaLead(), type, subject, message, "CR", cr.getId());
         }
     }
 
@@ -232,8 +232,17 @@ public class NotificationServiceImpl implements NotificationService {
         create(recipient, type, subject, message, referenceType, referenceId, null);
     }
 
-    private void create(User recipient, String type, String subject, String message,
-                        String referenceType, Long referenceId, EmailAttachment attachment) {
+    /**
+     * Change request notifications (status changes, JIRA import/sync updates, closed in JIRA) are shown in the app
+     * only and are never emailed.
+     */
+    private void createInAppOnly(User recipient, String type, String subject, String message,
+                                 String referenceType, Long referenceId) {
+        save(recipient, type, subject, message, referenceType, referenceId);
+    }
+
+    private Notification save(User recipient, String type, String subject, String message,
+                              String referenceType, Long referenceId) {
         Notification notification = new Notification();
         notification.setRecipient(recipient);
         notification.setType(type);
@@ -241,7 +250,12 @@ public class NotificationServiceImpl implements NotificationService {
         notification.setMessage(message);
         notification.setReferenceType(referenceType);
         notification.setReferenceId(referenceId);
-        notificationRepository.save(notification);
+        return notificationRepository.save(notification);
+    }
+
+    private void create(User recipient, String type, String subject, String message,
+                        String referenceType, Long referenceId, EmailAttachment attachment) {
+        save(recipient, type, subject, message, referenceType, referenceId);
 
         // A user who opted out keeps the in-app notification but is not emailed.
         if (recipient.isEmailNotifications() && recipient.getEmail() != null && !recipient.getEmail().isBlank()) {

@@ -1,0 +1,1 @@
+ALTER TABLE crqa.IT_jira_config ADD COLUMN client_side BOOLEAN NOT NULL DEFAULT FALSE;

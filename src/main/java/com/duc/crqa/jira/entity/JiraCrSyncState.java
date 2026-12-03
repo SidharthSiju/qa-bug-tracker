@@ -34,6 +34,10 @@ public class JiraCrSyncState {
     @Column(name = "jira_status", length = 100)
     private String jiraStatus;
 
+    /** The story's RFBT Date (JIRA customfield_10066), in this server's time zone. */
+    @Column(name = "rfbt_date")
+    private LocalDateTime rfbtDate;
+
     @Column(name = "closed_in_jira", nullable = false)
     private boolean closedInJira;
 

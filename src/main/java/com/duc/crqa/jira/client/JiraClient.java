@@ -301,7 +301,8 @@ public class JiraClient {
         if (fields != null) {
             for (String field : fields) {
                 if (field.startsWith("customfield_")) {
-                    customFields.put(field, scalar(issueFields.get(field)));
+                    JsonNode value = issueFields.get(field);
+                    customFields.put(field, isSprintList(value) ? currentSprint(value) : scalar(value));
                 }
             }
         }
@@ -320,6 +321,64 @@ public class JiraClient {
                 text(parentFields.path("issuetype"), "name"),
                 text(parentFields.path("status"), "name"),
                 customFields);
+    }
+
+    /**
+     * True for JIRA Software's Sprint field: a list of sprint objects ({@code id, name, state, boardId, startDate,
+     * endDate, completeDate}). Recognised by its shape, so whatever customfield id a JIRA site gives it works.
+     */
+    static boolean isSprintList(JsonNode node) {
+        if (node == null || !node.isArray() || node.isEmpty()) {
+            return false;
+        }
+        for (JsonNode element : node) {
+            if (!element.isObject() || !element.hasNonNull("name") || !element.hasNonNull("state")
+                    || !(element.has("boardId") || element.has("startDate") || element.has("goal"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The story's current sprint from the Sprint field: the active sprint; otherwise the next planned (future) one;
+     * otherwise the most recently closed one. A story carried over keeps its closed sprints in the list, so joining
+     * the names would give "Sprint 23, Sprint 24".
+     */
+    static String currentSprint(JsonNode sprints) {
+        JsonNode best = null;
+        int bestRank = Integer.MAX_VALUE;
+        for (JsonNode sprint : sprints) {
+            String state = sprint.path("state").asText("").toLowerCase(java.util.Locale.ROOT);
+            int rank = switch (state) {
+                case "active" -> 0;
+                case "future" -> 1;
+                default -> 2;   // closed
+            };
+            if (best == null || rank < bestRank || (rank == bestRank && laterThan(sprint, best, rank == 1))) {
+                best = sprint;
+                bestRank = rank;
+            }
+        }
+        return best == null ? null : clean(best.path("name").asText(null));
+    }
+
+    /** For planned sprints the earliest wins (the next one); otherwise the latest (by date, then by id). */
+    private static boolean laterThan(JsonNode candidate, JsonNode current, boolean earliestWins) {
+        String a = sprintDate(candidate);
+        String b = sprintDate(current);
+        int byDate = a == null || b == null ? 0 : a.compareTo(b);
+        int compared = byDate != 0 ? byDate : Long.compare(candidate.path("id").asLong(0), current.path("id").asLong(0));
+        return earliestWins ? compared < 0 : compared > 0;
+    }
+
+    private static String sprintDate(JsonNode sprint) {
+        for (String field : new String[] {"completeDate", "endDate", "startDate"}) {
+            if (sprint.hasNonNull(field)) {
+                return sprint.get(field).asText();   // ISO-8601, so text order is time order
+            }
+        }
+        return null;
     }
 
     private static String text(JsonNode node, String field) {

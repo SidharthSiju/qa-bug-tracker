@@ -195,6 +195,39 @@ public class JiraSyncService {
         return crId == null ? null : syncStateRepository.findById(crId).orElse(null);
     }
 
+    /** The JIRA status of each listed change request (CR id to status), for the CR list's JIRA Status column. */
+    public Map<Long, String> jiraStatuses(java.util.Collection<ChangeRequest> changeRequests) {
+        Map<Long, String> statuses = new java.util.HashMap<>();
+        if (changeRequests == null || changeRequests.isEmpty()) {
+            return statuses;
+        }
+        List<Long> ids = changeRequests.stream().map(ChangeRequest::getId).filter(java.util.Objects::nonNull).toList();
+        for (JiraCrSyncState state : syncStateRepository.findByCrIdIn(ids)) {
+            if (state.getJiraStatus() != null) {
+                statuses.put(state.getCrId(), state.getJiraStatus());
+            }
+        }
+        return statuses;
+    }
+
+    /** The JIRA sync state of each listed change request (CR id to state), for the CR list's JIRA columns. */
+    public Map<Long, JiraCrSyncState> statesFor(java.util.Collection<ChangeRequest> changeRequests) {
+        Map<Long, JiraCrSyncState> states = new java.util.HashMap<>();
+        if (changeRequests == null || changeRequests.isEmpty()) {
+            return states;
+        }
+        List<Long> ids = changeRequests.stream().map(ChangeRequest::getId).filter(java.util.Objects::nonNull).toList();
+        for (JiraCrSyncState state : syncStateRepository.findByCrIdIn(ids)) {
+            states.put(state.getCrId(), state);
+        }
+        return states;
+    }
+
+    /** The JIRA statuses change requests currently have, for the CR list's JIRA Status filter. */
+    public List<String> knownJiraStatuses() {
+        return syncStateRepository.findDistinctJiraStatuses();
+    }
+
     /** True when the manual sync buttons can work (server-side mode, enabled and configured). */
     public boolean isAvailable() {
         return jiraConfigService.isServerSyncAvailable();
@@ -397,6 +430,7 @@ public class JiraSyncService {
         LocalDateTime now = LocalDateTime.now();
         state.setJiraKey(normalizeKey(issue.key()));
         state.setJiraStatus(issue.status());
+        state.setRfbtDate(JiraImportService.rfbtDate(issue));
         state.setClosedInJira(closed);
         state.setLastSyncedAt(now);
         state.setSyncError(null);

@@ -19,10 +19,11 @@
             <table class="table table-hover align-middle mb-0">
                 <thead>
                 <tr>
-                    <th data-sort="crNumber">CR</th>
+                    <th data-sort="storyNumber">Story Number</th>
+                    <th data-sort="crNumber">Epic Number</th>
                     <th data-sort="crName">Name</th>
                     <th data-sort="project">Project</th>
-                    <th data-sort="status">Status</th>
+                    <th data-sort="jiraStatus">Story Status</th>
                     <th data-sort="priority">Priority</th>
                     <th data-sort="complexity">Complexity</th>
                     <th data-sort="totalTestCases">Total TC</th>
@@ -41,14 +42,15 @@
                 <tbody>
                 <tr th:each="row : ${page.content}">
                     <td>
-                        <a th:href="@{/change-requests/{id}(id=${row.id})}" th:text="${row.crNumber}"></a>
+                        <a th:href="@{/change-requests/{id}(id=${row.id})}" th:text="${row.storyNumber ?: '—'}"></a>
                     </td>
+                    <td th:text="${row.crNumber}"></td>
                     <td th:text="${row.crName}"></td>
                     <td th:text="${row.project}"></td>
                     <td>
-                        <span class="badge badge-soft"
-                              th:classappend="'status-' + ${#strings.toLowerCase(#strings.replace(row.status.name(),'_','-'))}"
-                              th:text="${row.status}"></span>
+                        <span class="badge text-bg-light border" th:if="${row.jiraStatus != null}"
+                              style="font-size: .85rem; padding: .45em .75em;"
+                              th:text="${row.jiraStatus}"></span>
                     </td>
                     <td th:text="${row.priority}"></td>
                     <td th:text="${row.complexity}"></td>
@@ -67,7 +69,7 @@
                     <td th:text="${row.plannedEndDate}"></td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(page.content)}">
-                    <td colspan="17" class="empty-state">No change requests found for this sprint</td>
+                    <td colspan="18" class="empty-state">No change requests found for this sprint</td>
                 </tr>
                 </tbody>
             </table>

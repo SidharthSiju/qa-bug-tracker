@@ -25,7 +25,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Creates a change request's test cases from the "Test Scenarios 1" sheet of its stored testbook, once the CR's QA
+ * Creates a change request's test cases from the "Test Scenarios" sheets (Test Scenarios 1, Test Scenarios 2 ...) of
+ * its stored testbook, once the CR's QA
  * Lead has accepted the testbook (see {@link #ACCEPTED}).
  *
  * <p>Each scenario row becomes a test case: Summary -> title, Description, Type, Test Steps, Expected Result,
@@ -77,12 +78,13 @@ public class TestbookTestCaseImportService {
     }
 
     /** The outcome: test cases created, existing test cases replaced, and repeated rows skipped. */
+    /** {@code sheetName}: the scenario sheets read, e.g. "Test Scenarios 1, Test Scenarios 2". */
     public record Result(String crNumber, String fileName, String sheetName, int created, int replaced,
                          int skippedDuplicates, int bugsCreated, int bugsRemoved) {
 
         public String summary() {
             return crNumber + ": " + replaced + " existing test case(s) replaced by " + created
-                    + " created from " + fileName + " (sheet \"" + sheetName + "\")"
+                    + " created from " + fileName + " (" + sheetName + ")"
                     + (bugsCreated == 0 ? "" : "; " + bugsCreated + " bug(s) raised for failed test cases")
                     + (bugsRemoved == 0 ? "" : "; " + bugsRemoved + " automatic bug(s) of the replaced test cases removed")
                     + (skippedDuplicates == 0 ? "" : "; " + skippedDuplicates + " repeated Summary row(s) skipped");
@@ -145,19 +147,19 @@ public class TestbookTestCaseImportService {
                     skippedDuplicates++;
                 }
             } catch (IllegalArgumentException ex) {
-                errors.add("Row " + row.rowNumber() + ": " + ex.getMessage());
+                errors.add(row.location() + ": " + ex.getMessage());
             }
         }
         if (!errors.isEmpty()) {
             int shown = Math.min(5, errors.size());
             throw new WorkflowException("Nothing was changed: fix " + errors.size() + " row(s) of " + testbook.getFileName()
-                    + " (sheet \"" + scenarios.sheetName() + "\") and send it for review again. "
+                    + " and send it for review again. "
                     + String.join("; ", errors.subList(0, shown))
                     + (errors.size() > shown ? " (and " + (errors.size() - shown) + " more)" : ""));
         }
         if (forms.isEmpty()) {
-            throw new WorkflowException("Nothing was changed: the \"" + scenarios.sheetName() + "\" sheet of "
-                    + testbook.getFileName() + " has no scenarios");
+            throw new WorkflowException("Nothing was changed: the Test Scenarios sheets of "
+                    + testbook.getFileName() + " have no scenarios");
         }
 
         // 2. Archive and delete the existing test cases, 3. create the new ones — one transaction.
@@ -178,7 +180,7 @@ public class TestbookTestCaseImportService {
             }
             log.info("Replaced {} test case(s) of {} with {} from testbook {} ({} bug(s) raised, {} removed)",
                     replaced, cr.getCrNumber(), forms.size(), testbook.getFileName(), bugsCreated, bugsRemoved);
-            return new Result(cr.getCrNumber(), testbook.getFileName(), scenarios.sheetName(), forms.size(),
+            return new Result(cr.getCrNumber(), testbook.getFileName(), scenarios.sheetLabel(), forms.size(),
                     replaced, skippedDuplicates, bugsCreated, bugsRemoved);
         } catch (RuntimeException ex) {
             log.warn("Replacing the test cases of {} from testbook {} failed; nothing was changed", cr.getCrNumber(),

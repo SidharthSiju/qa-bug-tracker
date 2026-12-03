@@ -24,7 +24,13 @@ public class CrSearchCriteria {
 
     private String sprintName;
 
+    /** JIRA status of the story (e.g. INITIATION), as last seen by the JIRA import/sync. */
+    private String jiraStatus;
+
     private Long qaLeadId;
+
+    /** The change request's QA (not its QA Lead). */
+    private Long qaId;
 
     private Long saLeadId;
 

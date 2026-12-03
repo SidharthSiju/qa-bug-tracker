@@ -9,6 +9,7 @@ import com.duc.crqa.common.enums.Complexity;
 import com.duc.crqa.common.enums.CrPriority;
 import com.duc.crqa.common.util.NumberGeneratorService;
 import com.duc.crqa.config.DefaultTestCaseProperties;
+import com.duc.crqa.config.JiraProperties;
 import com.duc.crqa.cr.dto.CrForm;
 import com.duc.crqa.cr.dto.CrSearchCriteria;
 import com.duc.crqa.cr.entity.ChangeRequest;
@@ -60,6 +61,7 @@ public class ChangeRequestService {
     private final DefaultTestCaseProperties defaultTestCaseProperties;
     private final ArchiveService archiveService;
     private final NotificationService notificationService;
+    private final JiraProperties jiraProperties;
 
     public ChangeRequestService(ChangeRequestRepository changeRequestRepository,
                                 CrActivityRepository crActivityRepository,
@@ -73,7 +75,8 @@ public class ChangeRequestService {
                                 TestCycleService testCycleService,
                                 DefaultTestCaseProperties defaultTestCaseProperties,
                                 ArchiveService archiveService,
-                                NotificationService notificationService) {
+                                NotificationService notificationService,
+                                JiraProperties jiraProperties) {
         this.changeRequestRepository = changeRequestRepository;
         this.crActivityRepository = crActivityRepository;
         this.projectRepository = projectRepository;
@@ -87,6 +90,7 @@ public class ChangeRequestService {
         this.defaultTestCaseProperties = defaultTestCaseProperties;
         this.archiveService = archiveService;
         this.notificationService = notificationService;
+        this.jiraProperties = jiraProperties;
     }
 
     @Transactional(readOnly = true)
@@ -112,6 +116,85 @@ public class ChangeRequestService {
             case "P3", "P4", "LOW", "LOWEST" -> CrPriority.LOW;
             default -> CrPriority.MEDIUM;
         };
+    }
+
+    /**
+     * The people offered by the CR list's QA filter: users with a QA role plus anyone who is the QA of a change request
+     * (a QA taken from JIRA need not have a QA role), sorted by name.
+     */
+    @Transactional(readOnly = true)
+    public List<User> qaFilterUsers(List<User> qaRoleUsers) {
+        java.util.Map<Long, User> users = new java.util.LinkedHashMap<>();
+        if (qaRoleUsers != null) {
+            qaRoleUsers.forEach(u -> users.putIfAbsent(u.getId(), u));
+        }
+        changeRequestRepository.findDistinctQaUsers().forEach(u -> users.putIfAbsent(u.getId(), u));
+        return users.values().stream()
+                .sorted(java.util.Comparator.comparing(User::displayLabel, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    /** The configured default QA Lead's name ({@code app.jira.default-qa-lead}), or {@code null} when blank. */
+    public String defaultQaLeadName() {
+        return trimToNull(jiraProperties.getDefaultQaLead());
+    }
+
+    /**
+     * Makes the default QA Lead ({@code app.jira.default-qa-lead}) the QA Lead of every change request. Change requests
+     * that already have that QA Lead are left alone; each one changed gets an activity entry and an audit record.
+     *
+     * @return how many change requests were changed
+     */
+    @Transactional
+    public int assignDefaultQaLeadToAll() {
+        String name = defaultQaLeadName();
+        if (name == null) {
+            throw new IllegalArgumentException("No default QA Lead is configured (app.jira.default-qa-lead)");
+        }
+        User qaLead = defaultQaLead();
+        if (qaLead == null) {
+            throw new IllegalArgumentException("No user has the display name \"" + name + "\" (the default QA Lead)");
+        }
+        Long actor = currentUserService.currentUserId();
+        int changed = 0;
+        for (ChangeRequest cr : changeRequestRepository.findAll()) {
+            if (sameUser(qaLead, cr.getQaLead())) {
+                continue;
+            }
+            String previous = cr.getQaLead() == null ? "none" : cr.getQaLead().displayLabel();
+            cr.setQaLead(qaLead);
+            cr.setUpdatedBy(actor);
+            changeRequestRepository.save(cr);
+            addActivity(cr, "QA_LEAD_CHANGED", "QA Lead set to the default " + qaLead.displayLabel()
+                    + " (was " + previous + ")");
+            auditService.record("CR_DEFAULT_QA_LEAD", "CHANGE_REQUEST", cr.getId(), previous, qaLead.displayLabel());
+            changed++;
+        }
+        return changed;
+    }
+
+    /** The user named by {@code app.jira.default-qa-lead}, or {@code null} when unset or no such user exists. */
+    private User defaultQaLead() {
+        String name = trimToNull(jiraProperties.getDefaultQaLead());
+        if (name == null) {
+            return null;
+        }
+        User user = userByName(name);
+        if (user == null) {
+            org.slf4j.LoggerFactory.getLogger(ChangeRequestService.class).warn(
+                    "Default QA Lead \"{}\" (app.jira.default-qa-lead) matches no user's display name", name);
+        }
+        return user;
+    }
+
+    /** The user whose display name matches a JIRA name, or {@code null}. */
+    private User userByName(String name) {
+        Long id = userIdByName(name);
+        return id == null ? null : resolveUser(id);
+    }
+
+    private static boolean sameUser(User a, User b) {
+        return b != null && a.getId() != null && a.getId().equals(b.getId());
     }
 
     private Long userIdByName(String name) {
@@ -258,27 +341,29 @@ public class ChangeRequestService {
             if (mapping.hldSubmitDate() != null) {
                 cr.setHldSubmitDate(mapping.hldSubmitDate().atStartOfDay());
             }
+            String importedSprint = sprintName(mapping.sprint());
+            if (importedSprint != null) {
+                cr.setSprintName(importedSprint);
+            }
             if (cr.getProject() == null) {
                 cr.setProject(projectService.getOrCreateDefaultProject());
             }
             if (cr.getEnvironment() == null || cr.getEnvironment().isBlank()) {
                 cr.setEnvironment(JIRA_DEFAULT_ENVIRONMENT);
             }
-            if (cr.getPlannedStartDate() == null && mapping.kickoffDate() != null) {
+            if (mapping.kickoffDate() != null) {
                 cr.setPlannedStartDate(mapping.kickoffDate().atStartOfDay());
             }
-            if (cr.getSaLead() == null) {
-                Long id = userIdByName(mapping.solutionArchitect());
-                if (id != null) cr.setSaLead(resolveUser(id));
+            if (trimToNull(mapping.jiraPriority()) != null) {
+                cr.setPriority(mapPriority(mapping.jiraPriority()));
             }
-            if (cr.getDevelopmentOwner() == null) {
-                Long id = userIdByName(mapping.developer());
-                if (id != null) cr.setDevelopmentOwner(resolveUser(id));
-            }
-            if (cr.getQaLead() == null) {
-                Long id = userIdByName(mapping.qaLead());
-                if (id != null) cr.setQaLead(resolveUser(id));
-            }
+            User saLead = userByName(mapping.solutionArchitect());
+            if (saLead != null) cr.setSaLead(saLead);
+            User developer = userByName(mapping.developer());
+            if (developer != null) cr.setDevelopmentOwner(developer);
+            User qa = userByName(mapping.qa());
+            if (qa != null) cr.setQa(qa);
+            if (cr.getQaLead() == null) cr.setQaLead(defaultQaLead());
             cr.setUpdatedBy(currentUserService.currentUserId());
 
             ChangeRequest saved = changeRequestRepository.save(cr);
@@ -297,17 +382,20 @@ public class ChangeRequestService {
         form.setComplexity(Complexity.MEDIUM);
         form.setDacSubmitDate(mapping.dacSubmitDate());
         form.setHldSubmitDate(mapping.hldSubmitDate());
+        form.setSprintName(sprintName(mapping.sprint()));
         form.setPriority(mapPriority(mapping.jiraPriority()));
         form.setPlannedStartDate(mapping.kickoffDate());
         form.setSaLeadId(userIdByName(mapping.solutionArchitect()));
-        form.setQaLeadId(userIdByName(mapping.qaLead()));
+        User defaultQaLead = defaultQaLead();
+        form.setQaLeadId(defaultQaLead == null ? null : defaultQaLead.getId());
+        form.setQaId(userIdByName(mapping.qa()));
         form.setDevelopmentOwnerId(userIdByName(mapping.developer()));
         // The project is left unset so the default project is used; every other field keeps its default value and can
         // be completed later from the change request screens.
         
         System.out.printf("JIRA import {%s}: priority={%s}, kickoff={%s}, sa={%s}, dev={%s}, qa={%s}",
                 mapping.storyNumber(), mapping.jiraPriority(), mapping.kickoffDate(),
-                mapping.solutionArchitect(), mapping.developer(), mapping.qaLead());
+                mapping.solutionArchitect(), mapping.developer(), mapping.qa());
         ChangeRequest saved = create(form);
         auditService.record("CR_IMPORTED_FROM_JIRA", "CHANGE_REQUEST", saved.getId(), null, saved.getCrNumber());
         return true;
@@ -318,9 +406,12 @@ public class ChangeRequestService {
      *
      * <p>The change request is identified by id (the sync matched it on its story number), so an issue whose summary
      * was edited in JIRA renames the change request instead of creating a duplicate as a name-matched import would.
-     * The values JIRA owns are refreshed — name, story number (an issue moved to another project gets a new key),
-     * description and the DAC/HLD submit dates — and the owners and planned start date are only filled in while
-     * still empty, exactly like the import. Status, priority, environment and project are never touched.
+     * Every JIRA value is compared with the change request and whatever differs is updated — name, story number (an
+     * issue moved to another project gets a new key), description, DAC/HLD submit dates, sprint, planned start date
+     * (kick-off date), priority, SA Lead, development owner and QA (JIRA's "QA Lead" field). A value that is empty in
+     * JIRA (or an owner whose JIRA name matches no user here) leaves the change request's value as it is. The QA Lead
+     * does not come from JIRA: a change request without one gets {@code app.jira.default-qa-lead}. Status, environment
+     * and project are never touched.
      *
      * <p>Nothing is written, logged or notified when JIRA holds the same values, so a frequent sync stays quiet.
      *
@@ -362,28 +453,42 @@ public class ChangeRequestService {
             cr.setHldSubmitDate(mapping.hldSubmitDate().atStartOfDay());
             changes.add("HLD submit date");
         }
-        if (cr.getPlannedStartDate() == null && mapping.kickoffDate() != null) {
+        String sprint = sprintName(mapping.sprint());
+        if (sprint != null && !sprint.equals(cr.getSprintName())) {
+            cr.setSprintName(sprint);
+            changes.add("sprint (" + sprint + ")");
+        }
+        if (mapping.kickoffDate() != null
+                && !mapping.kickoffDate().atStartOfDay().equals(cr.getPlannedStartDate())) {
             cr.setPlannedStartDate(mapping.kickoffDate().atStartOfDay());
             changes.add("planned start date");
         }
-        if (cr.getSaLead() == null) {
-            Long id = userIdByName(mapping.solutionArchitect());
-            if (id != null) {
-                cr.setSaLead(resolveUser(id));
-                changes.add("SA Lead");
+        if (trimToNull(mapping.jiraPriority()) != null) {
+            CrPriority priority = mapPriority(mapping.jiraPriority());
+            if (priority != cr.getPriority()) {
+                cr.setPriority(priority);
+                changes.add("priority (" + priority + ")");
             }
         }
-        if (cr.getDevelopmentOwner() == null) {
-            Long id = userIdByName(mapping.developer());
-            if (id != null) {
-                cr.setDevelopmentOwner(resolveUser(id));
-                changes.add("development owner");
-            }
+        User saLead = userByName(mapping.solutionArchitect());
+        if (saLead != null && !sameUser(saLead, cr.getSaLead())) {
+            cr.setSaLead(saLead);
+            changes.add("SA Lead");
+        }
+        User developer = userByName(mapping.developer());
+        if (developer != null && !sameUser(developer, cr.getDevelopmentOwner())) {
+            cr.setDevelopmentOwner(developer);
+            changes.add("development owner");
+        }
+        User qa = userByName(mapping.qa());
+        if (qa != null && !sameUser(qa, cr.getQa())) {
+            cr.setQa(qa);
+            changes.add("QA");
         }
         if (cr.getQaLead() == null) {
-            Long id = userIdByName(mapping.qaLead());
-            if (id != null) {
-                cr.setQaLead(resolveUser(id));
+            User qaLead = defaultQaLead();
+            if (qaLead != null) {
+                cr.setQaLead(qaLead);
                 changes.add("QA Lead");
             }
         }
@@ -400,6 +505,15 @@ public class ChangeRequestService {
                 summarize(saved) + ", changed=" + changed);
         notificationService.notifyCrSyncedFromJira(saved, changed);
         return changes;
+    }
+
+    /**
+     * The JIRA sprint as a Sprint Name (the column holds 100 characters). {@code null} — a story in the backlog, no
+     * sprint — leaves the change request's Sprint Name as it is.
+     */
+    private static String sprintName(String jiraSprint) {
+        String sprint = trimToNull(jiraSprint);
+        return sprint == null || sprint.length() <= 100 ? sprint : sprint.substring(0, 100);
     }
 
     private static String trimToNull(String value) {
@@ -525,6 +639,17 @@ public class ChangeRequestService {
             if (criteria.getSprintName() != null && !criteria.getSprintName().isBlank()) {
                 predicates.add(cb.like(cb.lower(root.get("sprintName")),
                         "%" + criteria.getSprintName().toLowerCase() + "%"));
+            }
+            if (criteria.getJiraStatus() != null && !criteria.getJiraStatus().isBlank()) {
+                jakarta.persistence.criteria.Subquery<Long> synced = query.subquery(Long.class);
+                jakarta.persistence.criteria.Root<com.duc.crqa.jira.entity.JiraCrSyncState> state =
+                        synced.from(com.duc.crqa.jira.entity.JiraCrSyncState.class);
+                synced.select(state.<Long>get("crId")).where(cb.equal(cb.lower(state.<String>get("jiraStatus")),
+                        criteria.getJiraStatus().trim().toLowerCase(java.util.Locale.ROOT)));
+                predicates.add(root.get("id").in(synced));
+            }
+            if (criteria.getQaId() != null) {
+                predicates.add(cb.equal(root.get("qa").get("id"), criteria.getQaId()));
             }
             if (criteria.getQaLeadId() != null) {
                 predicates.add(cb.equal(root.get("qaLead").get("id"), criteria.getQaLeadId()));

@@ -99,7 +99,7 @@ public class TestCaseController {
     }
 
     /**
-     * "Create from testbook": replaces the selected change request's test cases with the "Test Scenarios 1" sheet of
+     * "Create from testbook": replaces the selected change request's test cases with the "Test Scenarios" sheets of
      * its testbook, once the CR's QA Lead has accepted it. A problem is reported as an error and changes nothing.
      */
     @PostMapping("/from-testbook")

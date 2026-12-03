@@ -61,6 +61,13 @@
                     <input type="text" class="form-control form-control-sm" th:field="*{search}"
                            placeholder="Search number or name">
                 </div>
+                <div class="col-md-2">
+                    <select class="form-select form-select-sm" th:field="*{qaId}" title="The change request's QA">
+                        <option value="">All QAs</option>
+                        <option th:each="user : ${qaFilterUsers}" th:value="${user.id}"
+                                th:text="${user.displayLabel()}"></option>
+                    </select>
+                </div>
                 <div class="col-md-3">
                     <select class="form-select form-select-sm" th:field="*{projectId}">
                         <option value="">All projects</option>
@@ -73,6 +80,12 @@
                         <option value="">All statuses</option>
                         <option th:each="status : ${T(com.duc.crqa.common.enums.CrStatus).values()}"
                                 th:value="${status}" th:text="${status}"></option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <select class="form-select form-select-sm" th:field="*{jiraStatus}" title="JIRA status of the story">
+                        <option value="">All story statuses</option>
+                        <option th:each="js : ${@jiraSyncService.knownJiraStatuses()}" th:value="${js}" th:text="${js}"></option>
                     </select>
                 </div>
                 <div class="col-md-2">
@@ -89,7 +102,17 @@
                 <div class="col-md-1">
                     <button class="btn btn-primary btn-sm w-100" type="submit"><i class="bi bi-search"></i></button>
                 </div>
+                <div class="col-auto" th:if="${canEditChangeRequests and @changeRequestService.defaultQaLeadName() != null}">
+                    <!-- Submits the separate form below (forms cannot be nested inside the search form). -->
+                    <button class="btn btn-outline-secondary btn-sm" type="submit" form="defaultQaLeadForm"
+                            th:attr="data-confirm='Set ' + ${@changeRequestService.defaultQaLeadName()} + ' as the QA Lead of ALL change requests? This replaces every other QA Lead.'"
+                            th:title="'Make ' + ${@changeRequestService.defaultQaLeadName()} + ' the QA Lead of every change request'">
+                        <i class="bi bi-people me-1"></i>Set default QA Lead for all CRs
+                    </button>
+                </div>
             </form>
+            <form id="defaultQaLeadForm" th:if="${canEditChangeRequests and @changeRequestService.defaultQaLeadName() != null}"
+                  th:action="@{/change-requests/default-qa-lead}" method="post" class="d-none"></form>
         </div>
     </div>
 
@@ -102,21 +125,22 @@
                 </button>
             </div>
             <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0" th:with="jiraStates=${@jiraSyncService.statesFor(page.content)}">
                 <thead>
                 <tr>
                     <th th:if="${canDeleteChangeRequests}" style="width:2rem;"><input type="checkbox" data-check-all title="Select all"></th>
-                    <th data-sort="crNumber">Epic Number</th>
+                    <th data-sort="storyNumber">Story Number</th>
+					<th data-sort="crNumber">Epic Number</th>
                     <th data-sort="crName">Name</th>
                     <th data-sort="project.projectCode">Project</th>
                     <th data-sort="priority">Priority</th>
                     <th data-sort="complexity">Complexity</th>
                     <th data-sort="sprintName">Sprint</th>
-                    <th data-sort="storyNumber">Story Number</th>
                     <th data-sort="saLead.username">SA Lead</th>
-                    <th data-sort="qaLead.username">QA</th>
+                    <th data-sort="qa.username">QA</th>
                     <th data-sort="developmentOwner.username">Dev Owner</th>
-                    <th data-sort="status">Status</th>
+                    <th>Story Status</th>
+                    <th title="RFBT Date from JIRA (red once it has passed)">RFBT Date</th>
                     <th data-sort="plannedEndDate">Planned End</th>
                     <th></th>
                 </tr>
@@ -125,21 +149,26 @@
                 <tr th:each="cr : ${page.content}">
                     <td th:if="${canDeleteChangeRequests}"><input type="checkbox" name="ids" th:value="${cr.id}"></td>
                     <td>
-                        <a th:href="@{/change-requests/{id}(id=${cr.id})}" th:text="${cr.crNumber}"></a>
+                        <a th:href="@{/change-requests/{id}(id=${cr.id})}" th:text="${cr.storyNumber}"></a>
                     </td>
+					<td th:text="${cr.crNumber}"></td>
                     <td th:text="${cr.crName}"></td>
                     <td th:text="${cr.project?.projectCode}"></td>
                     <td th:text="${cr.priority}"></td>
                     <td th:text="${cr.complexity}"></td>
                     <td th:text="${cr.sprintName}"></td>
-                    <td th:text="${cr.storyNumber}"></td>
                     <td th:text="${cr.saLead?.displayLabel()}"></td>
-                    <td th:text="${cr.qaLead?.displayLabel()}"></td>
+                    <td th:text="${cr.qa?.displayLabel()}"></td>
                     <td th:text="${cr.developmentOwner?.displayLabel()}"></td>
-                    <td>
-                        <span class="badge badge-soft"
-                              th:classappend="'status-' + ${#strings.toLowerCase(#strings.replace(cr.status.name(),'_','-'))}"
-                              th:text="${cr.status}"></span>
+                    <td th:with="js=${jiraStates[cr.id]}">
+                        <span class="badge text-bg-light border" th:if="${js != null and js.jiraStatus != null}"
+                              style="font-size: .85rem; padding: .45em .75em;"
+                              th:text="${js.jiraStatus}"></span>
+                    </td>
+                    <td th:with="js=${jiraStates[cr.id]}" class="text-nowrap">
+                        <span th:if="${js != null and js.rfbtDate != null}"
+                              th:classappend="${js.rfbtDate.isBefore(#temporals.createNow())} ? 'text-danger fw-semibold'"
+                              th:text="${#temporals.format(js.rfbtDate, 'yyyy-MM-dd HH:mm')}"></span>
                     </td>
                     <td th:text="${cr.plannedEndDate != null ? #temporals.format(cr.plannedEndDate, 'yyyy-MM-dd') : ''}"></td>
                     <td class="text-end">
@@ -149,7 +178,7 @@
                     </td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(page.content)}">
-                    <td th:colspan="${canDeleteChangeRequests ? 14 : 13}" class="empty-state">No change requests found</td>
+                    <td th:colspan="${canDeleteChangeRequests ? 15 : 14}" class="empty-state">No change requests found</td>
                 </tr>
                 </tbody>
             </table>
@@ -160,14 +189,14 @@
                 <ul class="pagination pagination-sm mb-0">
                     <li class="page-item" th:classappend="${page.first} ? 'disabled'">
                         <a class="page-link"
-                           th:href="@{/change-requests(page=${page.number - 1}, size=${page.size}, search=${criteria.search}, projectId=${criteria.projectId}, status=${criteria.status}, priority=${criteria.priority}, sprintName=${criteria.sprintName})}">Previous</a>
+                           th:href="@{/change-requests(page=${page.number - 1}, size=${page.size}, search=${criteria.search}, projectId=${criteria.projectId}, status=${criteria.status}, priority=${criteria.priority}, sprintName=${criteria.sprintName}, jiraStatus=${criteria.jiraStatus}, qaId=${criteria.qaId})}">Previous</a>
                     </li>
                     <li class="page-item disabled">
                         <span class="page-link" th:text="'Page ' + ${page.number + 1} + ' of ' + ${page.totalPages}"></span>
                     </li>
                     <li class="page-item" th:classappend="${page.last} ? 'disabled'">
                         <a class="page-link"
-                           th:href="@{/change-requests(page=${page.number + 1}, size=${page.size}, search=${criteria.search}, projectId=${criteria.projectId}, status=${criteria.status}, priority=${criteria.priority}, sprintName=${criteria.sprintName})}">Next</a>
+                           th:href="@{/change-requests(page=${page.number + 1}, size=${page.size}, search=${criteria.search}, projectId=${criteria.projectId}, status=${criteria.status}, priority=${criteria.priority}, sprintName=${criteria.sprintName}, jiraStatus=${criteria.jiraStatus}, qaId=${criteria.qaId})}">Next</a>
                     </li>
                 </ul>
             </nav>

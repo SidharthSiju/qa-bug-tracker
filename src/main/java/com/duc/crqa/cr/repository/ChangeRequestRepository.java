@@ -44,6 +44,10 @@ public interface ChangeRequestRepository extends JpaRepository<ChangeRequest, Lo
     List<ChangeRequest> findJiraSyncCandidates(@org.springframework.data.repository.query.Param("closed")
                                                java.util.Collection<CrStatus> closed);
 
+    /** Every user who is the QA of at least one change request. */
+    @Query("select distinct c.qa from ChangeRequest c where c.qa is not null")
+    List<com.duc.crqa.user.entity.User> findDistinctQaUsers();
+
     /** Every story number already linked to a change request (any status), upper-cased. */
     @Query("select distinct upper(trim(c.storyNumber)) from ChangeRequest c where c.storyNumber is not null")
     List<String> findAllStoryNumbersUpper();

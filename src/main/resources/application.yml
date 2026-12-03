@@ -69,6 +69,11 @@ app:
     client-side: false
     # JIRA search endpoint. A base URL (https://jira.example.com) or a full REST endpoint is accepted.
     base-url: https://okducagile.atlassian.net/rest/api/3/search/jql
+    # Link used for the Epic Number and Story Number on the CR pages; {key} is replaced with the epic/story number.
+    browse-url: https://okducagile.atlassian.net/browse/{key}
+    # QA Lead (user display name) given to a change request imported or synced from JIRA while it has no QA Lead.
+    # The JIRA "QA Lead" field (customfield_10144) fills the change request's QA instead. Blank switches this off.
+    default-qa-lead: SRI BHARATHI LAKSHMI ANDAL VANGALA
     # Basic-auth credentials for the JIRA API.
     email: ""
     api-token: ""

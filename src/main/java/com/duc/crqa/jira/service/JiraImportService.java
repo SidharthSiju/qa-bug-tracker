@@ -13,7 +13,10 @@ import com.duc.crqa.jira.dto.JiraImportRow;
 import com.duc.crqa.jira.dto.JiraIssue;
 import com.duc.crqa.jira.dto.JiraSearchForm;
 import com.duc.crqa.jira.entity.JiraConfig;
+import com.duc.crqa.jira.entity.JiraCrSyncState;
 import com.duc.crqa.jira.exception.JiraException;
+import com.duc.crqa.jira.repository.JiraCrSyncStateRepository;
+import com.duc.crqa.cr.repository.ChangeRequestRepository;
 import com.duc.crqa.project.service.ProjectService;
 import com.duc.crqa.user.entity.User;
 import java.time.LocalDate;
@@ -59,6 +62,8 @@ public class JiraImportService {
     public static final String CUSTOM_RFBT_DATE = "customfield_10066";
     /** Developer — shown in the review table's Developer column. */
     public static final String CUSTOM_DEVELOPER = "customfield_10143";
+    /** Sprint (JIRA Software) — the story's current sprint becomes the change request's Sprint Name. */
+    public static final String CUSTOM_SPRINT = "customfield_10020";
 
     /**
      * Fields the import cannot work without (epic details, the change request name, the description and dates, and the
@@ -73,7 +78,8 @@ public class JiraImportService {
             CUSTOM_HLD_SUBMIT_DATE,
             CUSTOM_RFBT_DATE,
             CUSTOM_DEVELOPER,
-            CUSTOM_QA_LEAD);
+            CUSTOM_QA_LEAD,
+            CUSTOM_SPRINT);
     
     
 
@@ -92,6 +98,7 @@ public class JiraImportService {
         labels.put(CUSTOM_MISSED_RFBT, "Missed RFBT");
         labels.put(CUSTOM_DEVELOPER, "Developer");
         labels.put(CUSTOM_QA_LEAD, "QA Lead");
+        labels.put(CUSTOM_SPRINT, "Sprint");
         CUSTOM_FIELD_LABELS = Collections.unmodifiableMap(labels);
     }
 
@@ -126,24 +133,33 @@ public class JiraImportService {
                         "DAC submit date and review table"),
                 new FieldDoc(CUSTOM_HLD_SUBMIT_DATE, CUSTOM_FIELD_LABELS.get(CUSTOM_HLD_SUBMIT_DATE),
                         "HLD submit date and review table"),
-                new FieldDoc(CUSTOM_RFBT_DATE, CUSTOM_FIELD_LABELS.get(CUSTOM_RFBT_DATE), "review table only"),
+                new FieldDoc(CUSTOM_RFBT_DATE, CUSTOM_FIELD_LABELS.get(CUSTOM_RFBT_DATE),
+                        "RFBT Date on the CR pages (stored with the JIRA sync state)"),
                 new FieldDoc(CUSTOM_MISSED_RFBT, CUSTOM_FIELD_LABELS.get(CUSTOM_MISSED_RFBT), "retrieved only"),
                 new FieldDoc(CUSTOM_DEVELOPER, CUSTOM_FIELD_LABELS.get(CUSTOM_DEVELOPER),
                         "review table: Developer column"),
                 new FieldDoc(CUSTOM_QA_LEAD, CUSTOM_FIELD_LABELS.get(CUSTOM_QA_LEAD),
-                        "review table: QA Lead"));
+                        "QA (qa_id) of the change request; its QA Lead is app.jira.default-qa-lead"),
+                new FieldDoc(CUSTOM_SPRINT, CUSTOM_FIELD_LABELS.get(CUSTOM_SPRINT),
+                        "Sprint Name (sprint_name): the active sprint, else the next planned, else the last closed"));
     }
 
     private final JiraClient jiraClient;
     private final JiraConfigService jiraConfigService;
     private final ChangeRequestService changeRequestService;
+    private final ChangeRequestRepository changeRequestRepository;
+    private final JiraCrSyncStateRepository syncStateRepository;
 
     public JiraImportService(JiraClient jiraClient,
                              JiraConfigService jiraConfigService,
-                             ChangeRequestService changeRequestService) {
+                             ChangeRequestService changeRequestService,
+                             ChangeRequestRepository changeRequestRepository,
+                             JiraCrSyncStateRepository syncStateRepository) {
         this.jiraClient = jiraClient;
         this.jiraConfigService = jiraConfigService;
         this.changeRequestService = changeRequestService;
+        this.changeRequestRepository = changeRequestRepository;
+        this.syncStateRepository = syncStateRepository;
     }
 
     /** The documented meaning of every custom field the integration understands, in display order. */
@@ -298,7 +314,8 @@ public class JiraImportService {
                 parseDate(issue.customField(CUSTOM_KICKOFF_DATE)),
                 issue.customField(CUSTOM_SOLUTION_ARCHITECT),
                 issue.customField(CUSTOM_QA_LEAD),
-                issue.customField(CUSTOM_DEVELOPER));
+                issue.customField(CUSTOM_DEVELOPER),
+                issue.customField(CUSTOM_SPRINT));
     }
 
     /**
@@ -315,7 +332,7 @@ public class JiraImportService {
                 changeRequestService.findByCrNumberAndCrName(mapping.crNumber(), mapping.crName());
 
         User developmentOwner = current.map(ChangeRequest::getDevelopmentOwner).orElse(null);
-        User qaLead = current.map(ChangeRequest::getQaLead).orElse(null);
+        User qa = current.map(ChangeRequest::getQa).orElse(null);
 
         String rfbtRaw = issue.customField(CUSTOM_RFBT_DATE);
         LocalDate rfbt = parseDate(rfbtRaw);
@@ -344,7 +361,7 @@ public class JiraImportService {
                 firstNonBlank(issue.customField(CUSTOM_DEVELOPER),
                         developmentOwner == null ? null : developmentOwner.displayLabel()),
                 firstNonBlank(issue.customField(CUSTOM_QA_LEAD),
-                        qaLead == null ? null : qaLead.displayLabel()),
+                        qa == null ? null : qa.displayLabel()),
                 current.isPresent(),
                 attention);
     }
@@ -377,6 +394,7 @@ public class JiraImportService {
                 } else {
                     updated++;
                 }
+                recordJiraStatus(issue);
             } catch (Exception ex) {
                 failed++;
                 errors.add(key + ": " + ex.getMessage());
@@ -385,6 +403,29 @@ public class JiraImportService {
         }
 
         return new JiraImportResult(created, updated, failed, errors);
+    }
+
+    /**
+     * Stores the story's JIRA status (e.g. INITIATION) for the imported change request, so the CR pages show it right
+     * away instead of after the next sync. The sync itself keeps it current and handles the "closed in JIRA" flag.
+     */
+    private void recordJiraStatus(JiraIssue issue) {
+        String key = issue.key() == null ? "" : issue.key().trim().toUpperCase(java.util.Locale.ROOT);
+        if (key.isEmpty()) {
+            return;
+        }
+        try {
+            changeRequestRepository.findFirstByStoryNumberIgnoreCaseOrderByIdDesc(key).ifPresent(cr -> {
+                JiraCrSyncState state = syncStateRepository.findById(cr.getId())
+                        .orElseGet(() -> new JiraCrSyncState(cr.getId()));
+                state.setJiraKey(key);
+                state.setJiraStatus(issue.status());
+                state.setRfbtDate(rfbtDate(issue));
+                syncStateRepository.save(state);
+            });
+        } catch (RuntimeException ex) {
+            log.warn("Could not store the JIRA status of {}: {}", key, ex.getMessage());
+        }
     }
 
     private static String firstNonBlank(String first, String fallback) {
@@ -411,6 +452,48 @@ public class JiraImportService {
             }
         }
         return parts.isEmpty() ? null : String.join(separator, parts);
+    }
+
+    /** The issue's RFBT Date (customfield_10066) in this server's time zone; {@code null} when empty or unreadable. */
+    public static LocalDateTime rfbtDate(JiraIssue issue) {
+        return parseDateTime(issue.customField(CUSTOM_RFBT_DATE));
+    }
+
+    private static final java.time.format.DateTimeFormatter JIRA_DATE_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
+
+    /**
+     * Reads a JIRA date-time field such as {@code 2026-12-10T09:00:00.000+0300} (JIRA's format, no colon in the
+     * offset), an ISO timestamp, or a plain date (start of that day), and converts it to this server's time zone.
+     */
+    static LocalDateTime parseDateTime(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        try {
+            return OffsetDateTime.parse(trimmed, JIRA_DATE_TIME)
+                    .atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+            // fall through to the ISO variants
+        }
+        try {
+            return OffsetDateTime.parse(trimmed).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+            // fall through
+        }
+        try {
+            return ZonedDateTime.parse(trimmed).withZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+            // fall through
+        }
+        try {
+            return LocalDateTime.parse(trimmed);
+        } catch (DateTimeParseException ignored) {
+            // fall through
+        }
+        LocalDate date = parseDate(trimmed);
+        return date == null ? null : date.atStartOfDay();
     }
 
     /** JIRA dates arrive as {@code yyyy-MM-dd}, with a time, or as a full ISO timestamp — accept all of them. */

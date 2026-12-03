@@ -57,7 +57,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class CrController {
 
     private static final Set<String> SORTABLE = Set.of("crNumber", "crName", "project.projectCode", "priority",
-            "complexity", "sprintName", "storyNumber", "saLead.username", "qaLead.username",
+            "complexity", "sprintName", "storyNumber", "saLead.username", "qaLead.username", "qa.username",
             "developmentOwner.username", "status", "plannedEndDate");
 
     private static final String CR_EDIT = "hasAnyRole('ADMIN','CR_MANAGER','SA_LEAD','QA_LEAD')";
@@ -120,6 +120,7 @@ public class CrController {
         model.addAttribute("page", result);
         model.addAttribute("criteria", criteria);
         addFormOptions(model);
+        model.addAttribute("qaFilterUsers", changeRequestService.qaFilterUsers(userService.findQaUsers()));
         return "cr/list";
     }
 
@@ -311,6 +312,23 @@ public class CrController {
         return "redirect:/change-requests/" + id;
     }
 
+    /** "Set default QA Lead on all CRs" on a change request's page. */
+    @PostMapping("/default-qa-lead")
+    @PreAuthorize(CR_EDIT)
+    public String assignDefaultQaLead(@RequestParam(required = false) Long returnTo,
+                                      RedirectAttributes redirectAttributes) {
+        try {
+            int changed = changeRequestService.assignDefaultQaLeadToAll();
+            redirectAttributes.addFlashAttribute("success", changed == 0
+                    ? "Every change request already has " + changeRequestService.defaultQaLeadName() + " as QA Lead"
+                    : changed + " change request(s) now have " + changeRequestService.defaultQaLeadName()
+                            + " as QA Lead");
+        } catch (IllegalArgumentException ex) {
+            redirectAttributes.addFlashAttribute("error", ex.getMessage());
+        }
+        return returnTo == null ? "redirect:/change-requests" : "redirect:/change-requests/" + returnTo;
+    }
+
     @PostMapping("/{id}/delete")
     @PreAuthorize(CR_EDIT)
     public String delete(@PathVariable Long id, RedirectAttributes redirectAttributes) {
@@ -348,6 +366,26 @@ public class CrController {
                 : current != null ? " with testbook " + current.fileName() : "";
         redirectAttributes.addFlashAttribute("success", "Test case review sent to " + reviewGroup.label() + detail);
         return "redirect:/change-requests/" + id + "?tab=cases";
+    }
+
+    /**
+     * The testbook template: an Instructions sheet with the column mapping, example "Test Scenarios 1" and
+     * "Test Scenarios 2" sheets (every "Test Scenarios" sheet is read) and a "Summary" results sheet, which is ignored.
+     */
+    @GetMapping("/testbook-template")
+    public ResponseEntity<byte[]> testbookTemplate() throws java.io.IOException {
+        org.springframework.core.io.ClassPathResource template =
+                new org.springframework.core.io.ClassPathResource("samples/testbook_template.xlsx");
+        byte[] content;
+        try (java.io.InputStream in = template.getInputStream()) {
+            content = in.readAllBytes();
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename("Testbook_Template.xlsx", StandardCharsets.UTF_8).build().toString())
+                .body(content);
     }
 
     /** Downloads a testbook stored with a test case review. */

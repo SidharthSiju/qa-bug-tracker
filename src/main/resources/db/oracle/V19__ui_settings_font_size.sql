@@ -1,0 +1,1 @@
+ALTER TABLE IT_ui_settings ADD (font_size NUMBER(10,0) DEFAULT 10 NOT NULL);

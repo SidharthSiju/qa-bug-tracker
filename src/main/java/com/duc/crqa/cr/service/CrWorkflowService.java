@@ -17,17 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CrWorkflowService {
 
-    private static final Map<CrStatus, Set<CrStatus>> ALLOWED = Map.of(
-            CrStatus.CREATED, Set.of(CrStatus.DEVELOPMENT, CrStatus.CANCELLED),
-            CrStatus.DEVELOPMENT, Set.of(CrStatus.READY_FOR_QA, CrStatus.CANCELLED),
-            CrStatus.READY_FOR_QA, Set.of(CrStatus.QA_IN_PROGRESS, CrStatus.CANCELLED),
-            CrStatus.QA_IN_PROGRESS, Set.of(CrStatus.QA_BLOCKED, CrStatus.QA_COMPLETED, CrStatus.CANCELLED),
-            CrStatus.QA_BLOCKED, Set.of(CrStatus.QA_IN_PROGRESS, CrStatus.CANCELLED),
-            CrStatus.QA_COMPLETED, Set.of(CrStatus.UAT, CrStatus.CANCELLED),
-            CrStatus.UAT, Set.of(CrStatus.COMPLETED, CrStatus.CANCELLED),
-            CrStatus.COMPLETED, Set.of(),
-            CrStatus.CANCELLED, Set.of()
-    );
+    /**
+     * A change request's status can be set to any other status at any stage — there is no fixed order. Who may change
+     * it is the same set of roles that may edit change requests.
+     */
 
     private final ChangeRequestRepository changeRequestRepository;
     private final ChangeRequestService changeRequestService;
@@ -55,10 +48,7 @@ public class CrWorkflowService {
         if (current == target) {
             throw new WorkflowException("Change request is already in status " + target);
         }
-        if (!ALLOWED.getOrDefault(current, Set.of()).contains(target)) {
-            throw new WorkflowException("Invalid change request transition: " + current + " -> " + target);
-        }
-        authorize(current, target);
+        authorize();
 
         cr.setStatus(target);
         if (target == CrStatus.QA_IN_PROGRESS && cr.getActualStartDate() == null) {
@@ -80,45 +70,11 @@ public class CrWorkflowService {
         }
     }
 
-    private void authorize(CrStatus current, CrStatus target) {
-        boolean admin = currentUserService.hasRole(Role.ADMIN);
-        if (admin) {
-            return;
-        }
-
-        boolean crManager = currentUserService.hasRole(Role.CR_MANAGER);
-        boolean qaLead = currentUserService.hasRole(Role.QA_LEAD);
-        boolean saLead = currentUserService.hasRole(Role.SA_LEAD);
-
-        if (target == CrStatus.CANCELLED) {
-            if (!(crManager || qaLead)) {
-                throw new WorkflowException("Only CR Manager, QA Lead or Admin can cancel a change request");
-            }
-            return;
-        }
-
-        boolean developmentTransitions = (current == CrStatus.CREATED && target == CrStatus.DEVELOPMENT)
-                || (current == CrStatus.DEVELOPMENT && target == CrStatus.READY_FOR_QA);
-
-        boolean completionTransitions = current == CrStatus.UAT && target == CrStatus.COMPLETED;
-
-        boolean qaTransitions = (current == CrStatus.READY_FOR_QA && target == CrStatus.QA_IN_PROGRESS)
-                || (current == CrStatus.QA_IN_PROGRESS && target == CrStatus.QA_BLOCKED)
-                || (current == CrStatus.QA_BLOCKED && target == CrStatus.QA_IN_PROGRESS)
-                || (current == CrStatus.QA_IN_PROGRESS && target == CrStatus.QA_COMPLETED)
-                || (current == CrStatus.QA_COMPLETED && target == CrStatus.UAT);
-
-        if (developmentTransitions && !(crManager || saLead || qaLead)) {
-            throw new WorkflowException("You are not authorized to perform this change request transition");
-        }
-        if (completionTransitions && !(crManager || qaLead)) {
-            throw new WorkflowException("You are not authorized to perform this change request transition");
-        }
-        if (qaTransitions && !qaLead) {
-            throw new WorkflowException("You are not authorized to perform this change request transition");
-        }
-        if (!developmentTransitions && !completionTransitions && !qaTransitions) {
-            throw new WorkflowException("You are not authorized to perform this change request transition");
+    private void authorize() {
+        if (!(currentUserService.hasRole(Role.ADMIN) || currentUserService.hasRole(Role.CR_MANAGER)
+                || currentUserService.hasRole(Role.SA_LEAD) || currentUserService.hasRole(Role.QA_LEAD))) {
+            throw new WorkflowException("Only an Admin, CR Manager, SA Lead or QA Lead can change a change request's "
+                    + "status");
         }
     }
 }

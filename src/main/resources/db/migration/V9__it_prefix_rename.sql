@@ -1,0 +1,13 @@
+ALTER TABLE crqa.users RENAME TO IT_users;
+ALTER TABLE crqa.user_roles RENAME TO IT_user_roles;
+ALTER TABLE crqa.project RENAME TO IT_project;
+ALTER TABLE crqa.change_request RENAME TO IT_change_request;
+ALTER TABLE crqa.cr_activity RENAME TO IT_cr_activity;
+ALTER TABLE crqa.test_cycle RENAME TO IT_test_cycle;
+ALTER TABLE crqa.test_case RENAME TO IT_test_case;
+ALTER TABLE crqa.bug RENAME TO IT_bug;
+ALTER TABLE crqa.bug_comment RENAME TO IT_bug_comment;
+ALTER TABLE crqa.bug_attachment RENAME TO IT_bug_attachment;
+ALTER TABLE crqa.bug_history RENAME TO IT_bug_history;
+ALTER TABLE crqa.notification RENAME TO IT_notification;
+ALTER TABLE crqa.audit_log RENAME TO IT_audit_log;

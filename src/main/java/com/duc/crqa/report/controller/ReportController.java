@@ -52,7 +52,7 @@ public class ReportController {
     private static final Set<String> SPRINT_SORTABLE = Set.of("sprint", "changeRequests", "totalTestCases",
             "executedTestCases", "passedTestCases", "failedTestCases", "blockedTestCases", "passRate",
             "totalBugs", "openBugs", "criticalBugs", "escapedDefects");
-    private static final Set<String> SPRINT_CR_SORTABLE = Set.of("crNumber", "crName", "project", "status",
+    private static final Set<String> SPRINT_CR_SORTABLE = Set.of("storyNumber", "crNumber", "crName", "project", "status", "jiraStatus",
             "priority", "complexity", "totalTestCases", "executedTestCases", "passedTestCases",
             "failedTestCases", "blockedTestCases", "passRate", "totalBugs", "openBugs", "criticalBugs",
             "escapedDefects", "plannedEndDate");

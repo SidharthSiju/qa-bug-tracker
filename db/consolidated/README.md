@@ -31,7 +31,7 @@ Then start the application **once** with the baseline switch, so Flyway does not
 schema you just created:
 
 ```
-SPRING_FLYWAY_BASELINE_ON_MIGRATE=true SPRING_FLYWAY_BASELINE_VERSION=27    # 26 for Oracle
+SPRING_FLYWAY_BASELINE_ON_MIGRATE=true SPRING_FLYWAY_BASELINE_VERSION=36    # 37 for Oracle
 ```
 
 or in `application.yml`:
@@ -40,7 +40,7 @@ or in `application.yml`:
 spring:
   flyway:
     baseline-on-migrate: true
-    baseline-version: 27      # 26 for Oracle
+    baseline-version: 36      # 37 for Oracle
 ```
 
 Flyway then records the schema as already being at that version and applies only **future** migrations — which is what
@@ -49,15 +49,22 @@ happens when a non-empty schema has no history table yet.
 
 ## What is inside, and how each was produced
 
-* **PostgreSQL** — generated with `pg_dump` from a database built by the migration chain itself (`db/postgresql`,
-  V1..V27), so it is that chain's own result: 27 tables, 14 sequences, indexes, constraints, a `setval` per sequence
-  and the 50 seed rows. It was verified by running it against an empty database, diffing schema **and** data dumps
-  against the migration-built one (identical), then starting the application on it with Flyway disabled and inserting
-  rows — the sequence-backed ids work.
-* **Oracle** — the Oracle migration chain (V1..V26) concatenated verbatim, in version order, so every statement is one
-  Flyway has already run on Oracle. Tables are created with their pre-`IT_` names and renamed by V13, exactly as the
-  chain does. It has **not** been executed against a live Oracle in this repository, so run it on a scratch schema
-  first and compare with a migration-built one before using it in anger.
+* **PostgreSQL** (schema at **V36**) — generated with `pg_dump` (no owner, no privileges, column-named inserts) from a
+  database built by loading the previous consolidated script (V27) and applying `db/postgresql` V28..V36 on top, so it
+  is the migration chain's own result: 32 tables, 16 sequences, indexes, constraints, a `setval` per sequence and the
+  50 seed rows. Verified on PostgreSQL 16 by:
+  * loading it into an empty database and diffing schema **and** data dumps against the migration-built one
+    (identical);
+  * checking every `*_archive` table has exactly its live table's columns, in order, followed by `archived_at`,
+    `archived_by` (ArchiveService copies rows with `SELECT t.*`);
+  * checking every column and sequence the JPA entities map exists (what `ddl-auto: validate` checks at start-up);
+  * re-running V28..V36 against it to confirm they are idempotent.
+* **Oracle** (schema at **V37**) — the Oracle migration chain concatenated verbatim, in version order: V1..V26, then
+  V29..V37 (Oracle has no V27/V28), so every statement is one the chain runs. Tables are created with their pre-`IT_`
+  names and renamed by V13, exactly as the chain does. V37 is Oracle's counterpart of PostgreSQL's V28: `IT_bug_archive`
+  was created (V15) before `IT_bug.sla_escalated_at` existed (V23), so archiving a bug failed on Oracle until now. It
+  has **not** been executed against a live Oracle in this repository, so run it on a scratch schema first and compare
+  with a migration-built one before using it in anger.
 
 ## The one fix both scripts carry
 

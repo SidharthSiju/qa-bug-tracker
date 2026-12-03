@@ -4,24 +4,31 @@
 -- The whole current schema and the seed data in one script, for a NEW Oracle environment. Existing environments keep
 -- their Flyway history and are not affected by this file.
 --
--- It is the Oracle migration chain (classpath:db/oracle, V1..V25) verbatim and in version order, so every statement
--- here is one Flyway has already run successfully. The one change: the CREATE SEQUENCE statements are moved to the
--- top of the file. The chain's seed inserts call those sequences but the chain only creates them in V14/V16/V17, so a
--- fresh database could never finish the chain (the same trap the PostgreSQL script has).
+-- It is the Oracle migration chain (classpath:db/oracle) verbatim and in version order: V1..V26, then V29..V37
+-- (Oracle has no V27/V28), so every statement here is one the chain runs. The one change: the CREATE SEQUENCE
+-- statements of V1..V26 are moved to the top of the file. The chain's seed inserts call those sequences but the chain
+-- only creates them in V14/V16/V17, so a fresh database could never finish the chain (the same trap the PostgreSQL
+-- script has).
 --
 -- Usage (as the schema owner):
 --     sqlplus mytelco/password@//host:1524/SERVICE @cr-qa-management-oracle.sql
 --
 -- Then let the application know the schema is already current, so Flyway does not replay the chain:
---     SPRING_FLYWAY_BASELINE_ON_MIGRATE=true SPRING_FLYWAY_BASELINE_VERSION=25
+--     SPRING_FLYWAY_BASELINE_ON_MIGRATE=true SPRING_FLYWAY_BASELINE_VERSION=37
 -- (or spring.flyway.baseline-on-migrate / baseline-version in application.yml). Flyway records the schema as being at
--- V25 and applies only migrations newer than that.
+-- V37 and applies only migrations newer than that.
+--
+-- What V29..V37 add: JIRA sync settings, per-CR sync state and run history (V29, V30); the CR's QA user (V31); review
+-- testbooks stored in the database, latest only (V32, V33); test case portal status, Word document, Type and Status
+-- Comments (V34, V35); the link between failed test cases and their automatically raised bugs (V36); and the bug
+-- archive fix (V37: IT_bug_archive was missing IT_bug.sla_escalated_at, so archiving a bug failed on Oracle).
 --
 -- Oracle folds unquoted identifiers to upper case, so IT_USERS_SEQ and the application's
 -- @SequenceGenerator(sequenceName = "IT_USERS_SEQ") agree: keep these names unquoted. The tables are created with
 -- their pre-IT_ names and renamed by V13, exactly as the chain does.
 --
--- Generated from the migration chain at 5389e01. Sequences hoisted above the first insert (V2__dml.sql).
+-- Not executed against a live Oracle database here: run it on a scratch schema first. Sequences of V1..V26 hoisted
+-- above the first insert (V2__dml.sql).
 -- ============================================================================================================
 
 SET DEFINE OFF
@@ -903,3 +910,230 @@ ALTER TABLE IT_jira_config ADD (client_side NUMBER(1) DEFAULT 0 NOT NULL);
 -- from V26__jira_ca_certificate.sql
 -- -----------------------------------------------------------------------------------------------------------
 ALTER TABLE IT_jira_config ADD (ca_certificate VARCHAR2(4000 CHAR));
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V29__jira_sync.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- JIRA sync: automatic (scheduled) and manual refresh of change requests that are not closed yet.
+-- Oracle version of db/postgresql/V29__jira_sync.sql. The per-CR sync state lives in its own table so the
+-- "SELECT t.*" copy into IT_change_request_archive keeps working.
+
+ALTER TABLE IT_jira_config ADD (auto_sync_enabled NUMBER(1) DEFAULT 0 NOT NULL);
+
+CREATE TABLE IT_jira_cr_sync (
+    cr_id              NUMBER(19,0) NOT NULL,
+    jira_key           VARCHAR2(100),
+    jira_status        VARCHAR2(100),
+    closed_in_jira     NUMBER(1) DEFAULT 0 NOT NULL,
+    last_synced_at     TIMESTAMP,
+    last_changed_at    TIMESTAMP,
+    sync_error         VARCHAR2(1000),
+    CONSTRAINT pk_jira_cr_sync PRIMARY KEY (cr_id),
+    CONSTRAINT fk_jira_cr_sync_cr FOREIGN KEY (cr_id) REFERENCES IT_change_request (id) ON DELETE CASCADE
+);
+
+CREATE SEQUENCE IT_JIRA_SYNC_RUN_SEQ START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE;
+
+CREATE TABLE IT_jira_sync_run (
+    id               NUMBER(19,0) NOT NULL,
+    trigger_type     VARCHAR2(20) NOT NULL,
+    triggered_by     VARCHAR2(100),
+    started_at       TIMESTAMP NOT NULL,
+    finished_at      TIMESTAMP,
+    outcome          VARCHAR2(20) NOT NULL,
+    checked_count    NUMBER(10,0) DEFAULT 0 NOT NULL,
+    updated_count    NUMBER(10,0) DEFAULT 0 NOT NULL,
+    unchanged_count  NUMBER(10,0) DEFAULT 0 NOT NULL,
+    not_found_count  NUMBER(10,0) DEFAULT 0 NOT NULL,
+    failed_count     NUMBER(10,0) DEFAULT 0 NOT NULL,
+    message          VARCHAR2(4000),
+    CONSTRAINT pk_jira_sync_run PRIMARY KEY (id)
+);
+
+CREATE INDEX idx_jira_sync_run_started ON IT_jira_sync_run (started_at);
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V30__jira_sync_import.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- JIRA sync, part 2: the sync also imports open JIRA stories that have no change request yet.
+-- Oracle version of db/postgresql/V30__jira_sync_import.sql.
+
+ALTER TABLE IT_jira_config ADD (sync_import_enabled NUMBER(1) DEFAULT 1 NOT NULL);
+ALTER TABLE IT_jira_config ADD (sync_import_jql VARCHAR2(4000));
+
+ALTER TABLE IT_jira_sync_run ADD (created_count NUMBER(10,0) DEFAULT 0 NOT NULL);
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V31__cr_qa_user.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- A "QA" user on change requests. Oracle version of db/postgresql/V31__cr_qa_user.sql: the archive is rebuilt so
+-- its columns stay the live table's columns, in order, followed by archived_at and archived_by
+-- (ArchiveService copies rows with SELECT t.*).
+
+ALTER TABLE IT_change_request ADD (qa_id NUMBER(19,0));
+ALTER TABLE IT_change_request ADD CONSTRAINT fk_cr_qa FOREIGN KEY (qa_id) REFERENCES IT_users(id);
+CREATE INDEX idx_cr_qa ON IT_change_request (qa_id);
+
+ALTER TABLE IT_change_request_archive RENAME TO IT_cr_archive_old;
+CREATE TABLE IT_change_request_archive AS SELECT * FROM IT_change_request WHERE 1=0;
+ALTER TABLE IT_change_request_archive ADD (archived_at TIMESTAMP, archived_by NUMBER(19,0));
+
+INSERT INTO IT_change_request_archive
+  (id, cr_number, cr_name, description, project_id, environment, priority, complexity,
+   development_owner_id, qa_lead_id, sa_id, status, planned_start_date, planned_end_date,
+   actual_start_date, actual_end_date, created_by, created_at, updated_by, updated_at, version,
+   sprint_name, story_number, dac_submit_date, hld_submit_date, tc_review_status,
+   archived_at, archived_by)
+SELECT id, cr_number, cr_name, description, project_id, environment, priority, complexity,
+   development_owner_id, qa_lead_id, sa_id, status, planned_start_date, planned_end_date,
+   actual_start_date, actual_end_date, created_by, created_at, updated_by, updated_at, version,
+   sprint_name, story_number, dac_submit_date, hld_submit_date, tc_review_status,
+   archived_at, archived_by
+FROM IT_cr_archive_old;
+
+DROP TABLE IT_cr_archive_old;
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V32__cr_testbook.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- Testbook (Excel) files uploaded with a test case review, kept in the database. Oracle version of
+-- db/postgresql/V32__cr_testbook.sql.
+
+CREATE SEQUENCE IT_CR_TESTBOOK_SEQ START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE;
+
+CREATE TABLE IT_cr_testbook (
+    id                NUMBER(19,0) NOT NULL,
+    cr_id             NUMBER(19,0) NOT NULL,
+    review_stage      VARCHAR2(30),
+    file_name         VARCHAR2(255) NOT NULL,
+    content_type      VARCHAR2(150),
+    size_bytes        NUMBER(19,0) NOT NULL,
+    content           BLOB NOT NULL,
+    uploaded_by       NUMBER(19,0),
+    uploaded_by_name  VARCHAR2(255),
+    uploaded_at       TIMESTAMP NOT NULL,
+    CONSTRAINT pk_cr_testbook PRIMARY KEY (id),
+    CONSTRAINT fk_cr_testbook_cr FOREIGN KEY (cr_id) REFERENCES IT_change_request (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_cr_testbook_cr ON IT_cr_testbook (cr_id, uploaded_at);
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V33__cr_testbook_latest_only.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- A change request keeps only its latest testbook. Oracle version of db/postgresql/V33__cr_testbook_latest_only.sql.
+
+DELETE FROM IT_cr_testbook t
+WHERE EXISTS (SELECT 1 FROM IT_cr_testbook n
+              WHERE n.cr_id = t.cr_id
+                AND (n.uploaded_at > t.uploaded_at OR (n.uploaded_at = t.uploaded_at AND n.id > t.id)));
+
+CREATE UNIQUE INDEX uq_cr_testbook_cr ON IT_cr_testbook (cr_id);
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V34__test_case_portal_status_and_document.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- Test cases: execution status moves to portal_status, status is cleared; optional .docx document per test case.
+-- Oracle version of db/postgresql/V34__test_case_portal_status_and_document.sql.
+
+ALTER TABLE IT_test_case ADD (portal_status VARCHAR2(30 CHAR));
+
+UPDATE IT_test_case
+   SET portal_status = COALESCE(status, 'NOT_EXECUTED'),
+       status = NULL
+ WHERE portal_status IS NULL;
+
+ALTER TABLE IT_test_case_archive RENAME TO IT_tc_archive_old;
+CREATE TABLE IT_test_case_archive AS SELECT * FROM IT_test_case WHERE 1=0;
+ALTER TABLE IT_test_case_archive ADD (archived_at TIMESTAMP, archived_by NUMBER(19,0));
+
+INSERT INTO IT_test_case_archive
+  (id, test_case_number, cr_id, cycle_id, title, description, expected_result, actual_result, executed_by, executed_at, precondition, test_steps, priority, labels, issue_type, story_link, epic_link, issue_link, status, portal_status, archived_at, archived_by)
+SELECT id, test_case_number, cr_id, cycle_id, title, description, expected_result, actual_result, executed_by, executed_at, precondition, test_steps, priority, labels, issue_type, story_link, epic_link, issue_link, NULL, COALESCE(status, 'NOT_EXECUTED'), archived_at, archived_by
+FROM IT_tc_archive_old;
+
+DROP TABLE IT_tc_archive_old;
+
+CREATE TABLE IT_test_case_document (
+    test_case_id      NUMBER(19,0) NOT NULL,
+    file_name         VARCHAR2(255) NOT NULL,
+    content_type      VARCHAR2(150),
+    size_bytes        NUMBER(19,0) NOT NULL,
+    content           BLOB NOT NULL,
+    uploaded_by       NUMBER(19,0),
+    uploaded_by_name  VARCHAR2(255),
+    uploaded_at       TIMESTAMP NOT NULL,
+    CONSTRAINT pk_test_case_document PRIMARY KEY (test_case_id),
+    CONSTRAINT fk_test_case_document_tc FOREIGN KEY (test_case_id) REFERENCES IT_test_case (id) ON DELETE CASCADE
+);
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V35__test_case_type_and_status_comments.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- Test cases get "Type" and "Status Comments" fields. Oracle version of
+-- db/postgresql/V35__test_case_type_and_status_comments.sql (archive rebuilt the same way).
+
+ALTER TABLE IT_test_case ADD (test_type VARCHAR2(50 CHAR), status_comments VARCHAR2(4000 CHAR));
+
+ALTER TABLE IT_test_case_archive RENAME TO IT_tc_archive_old;
+CREATE TABLE IT_test_case_archive AS SELECT * FROM IT_test_case WHERE 1=0;
+ALTER TABLE IT_test_case_archive ADD (archived_at TIMESTAMP, archived_by NUMBER(19,0));
+
+INSERT INTO IT_test_case_archive (id, test_case_number, cr_id, cycle_id, title, description, expected_result, actual_result, status, executed_by, executed_at, precondition, test_steps, priority, labels, issue_type, story_link, epic_link, issue_link, portal_status, archived_at, archived_by)
+SELECT id, test_case_number, cr_id, cycle_id, title, description, expected_result, actual_result, status, executed_by, executed_at, precondition, test_steps, priority, labels, issue_type, story_link, epic_link, issue_link, portal_status, archived_at, archived_by FROM IT_tc_archive_old;
+
+DROP TABLE IT_tc_archive_old;
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V36__test_case_auto_bug.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- Bugs created automatically for test cases created as FAIL. Oracle version of db/postgresql/V36__test_case_auto_bug.sql.
+
+CREATE TABLE IT_test_case_auto_bug (
+    bug_id        NUMBER(19,0) NOT NULL,
+    test_case_id  NUMBER(19,0) NOT NULL,
+    created_at    TIMESTAMP NOT NULL,
+    CONSTRAINT pk_test_case_auto_bug PRIMARY KEY (bug_id),
+    CONSTRAINT fk_tc_auto_bug_bug FOREIGN KEY (bug_id) REFERENCES IT_bug (id) ON DELETE CASCADE,
+    CONSTRAINT fk_tc_auto_bug_tc FOREIGN KEY (test_case_id) REFERENCES IT_test_case (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_tc_auto_bug_tc ON IT_test_case_auto_bug (test_case_id);
+
+-- -----------------------------------------------------------------------------------------------------------
+-- from V37__fix_bug_archive_columns.sql
+-- -----------------------------------------------------------------------------------------------------------
+-- Oracle counterpart of db/postgresql/V28__fix_bug_archive_columns.sql (Oracle has no V28).
+--
+-- IT_bug_archive was created (V15) as a copy of IT_bug's columns, but IT_bug.sla_escalated_at was added later (V23)
+-- and never to the archive. ArchiveService copies bugs with "INSERT INTO IT_bug_archive SELECT t.*, :at, :by", so on
+-- Oracle archiving a bug - deleting a bug or a change request, or removing a test case's automatic bug - failed.
+-- The archive is rebuilt from IT_bug's current columns (followed by archived_at, archived_by) and the archived rows
+-- are copied back. The column list is read from the dictionary, and nothing happens when the archive is already
+-- correct, so this is safe to run on any schema.
+
+DECLARE
+    v_missing NUMBER;
+    v_cols    VARCHAR2(4000);
+BEGIN
+    SELECT COUNT(*) INTO v_missing
+    FROM user_tab_columns
+    WHERE table_name = 'IT_BUG_ARCHIVE' AND column_name = 'SLA_ESCALATED_AT';
+
+    IF v_missing = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE IT_bug_archive RENAME TO IT_bug_archive_old';
+        EXECUTE IMMEDIATE 'CREATE TABLE IT_bug_archive AS SELECT * FROM IT_bug WHERE 1=0';
+        EXECUTE IMMEDIATE 'ALTER TABLE IT_bug_archive ADD (archived_at TIMESTAMP, archived_by NUMBER(19,0))';
+
+        SELECT LISTAGG(column_name, ', ') WITHIN GROUP (ORDER BY column_id) INTO v_cols
+        FROM user_tab_columns
+        WHERE table_name = 'IT_BUG_ARCHIVE_OLD';
+
+        EXECUTE IMMEDIATE 'INSERT INTO IT_bug_archive (' || v_cols || ') SELECT ' || v_cols
+                || ' FROM IT_bug_archive_old';
+        EXECUTE IMMEDIATE 'DROP TABLE IT_bug_archive_old';
+    END IF;
+END;
+/
+
+COMMIT;

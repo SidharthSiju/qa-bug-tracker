@@ -63,6 +63,18 @@ public class JiraProperties {
     /** Comma-separated options offered by the "status" dropdown on the import search form. */
     private String statuses = "INITIATION,FEASIBILITY,DAC Build,HLD Build,HLG Approval,DEVELOPMENT,SIT,UAT";
 
+    /**
+     * Web page of a JIRA issue, used for the Epic Number and Story Number links. {@code {key}} is replaced with the
+     * epic or story number, e.g. {@code https://okducagile.atlassian.net/browse/OKQABUG-23769}.
+     */
+    private String browseUrl = "https://okducagile.atlassian.net/browse/{key}";
+
+    /**
+     * Display name of the user made QA Lead of a change request created or synced from JIRA when it has no QA Lead
+     * yet. Blank switches this off.
+     */
+    private String defaultQaLead = "SRI BHARATHI LAKSHMI ANDAL VANGALA";
+
     /** Seed value of the "Sync automatically" switch (editable at runtime on Administration -> JIRA Configuration). */
     private boolean autoSyncEnabled = false;
 
